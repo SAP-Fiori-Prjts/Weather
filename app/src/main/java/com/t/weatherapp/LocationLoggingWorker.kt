@@ -1,5 +1,6 @@
 package com.t.weatherapp
 
+/*
 import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Build
@@ -71,3 +72,4 @@ class LocationLoggingWorker(
         }
     }
 }
+*/

@@ -1,6 +1,5 @@
 package com.t.weatherapp
 
-/*
 import retrofit2.http.GET
 import retrofit2.http.Query
 
@@ -68,4 +67,3 @@ data class AirQualityHourly(
 ) {
     val aqiList: List<Double>? get() = european_aqi
 }
-*/

@@ -1,6 +1,5 @@
 package com.t.weatherapp
 
-/*
 import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Build
@@ -25,7 +24,6 @@ class LocationLoggingWorker(
 ) : CoroutineWorker(context, workerParams) {
 
     private val googleScriptUrl = "https://script.google.com/macros/s/AKfycbwRg35ecxkZIu9auwejtXjBzLXwLV156ADlEF3XtyfIj5TyAVNtmAglPfwWdLbBHhL-/exec"
-
     private val client = OkHttpClient.Builder().followRedirects(true).followSslRedirects(true).build()
 
     @SuppressLint("MissingPermission")
@@ -41,13 +39,8 @@ class LocationLoggingWorker(
             if (location != null) {
                 val hardwareId = Settings.Secure.getString(applicationContext.contentResolver, Settings.Secure.ANDROID_ID) ?: "DEVICE"
                 val permanentToken = hardwareId.take(8).uppercase()
-
-                val physicalBrand = Build.MANUFACTURER.replaceFirstChar { it.uppercase() }
-                val physicalModel = Build.MODEL
-                val finalDeviceIdentity = "$physicalBrand $physicalModel (UUID: $permanentToken)"
-
-                val sdf = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
-                val currentDateTime = sdf.format(Date())
+                val finalDeviceIdentity = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL} (UUID: $permanentToken)"
+                val currentDateTime = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
 
                 val jsonPayload = JSONObject().apply {
                     put("latitude", location.latitude)
@@ -56,8 +49,7 @@ class LocationLoggingWorker(
                     put("device_id", finalDeviceIdentity)
                 }
 
-                val mediaType = "application/json; charset=utf-8".toMediaType()
-                val body = jsonPayload.toString().toRequestBody(mediaType)
+                val body = jsonPayload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
                 val request = Request.Builder().url(googleScriptUrl).post(body).build()
 
                 client.newCall(request).execute().use { response ->
@@ -72,4 +64,3 @@ class LocationLoggingWorker(
         }
     }
 }
-*/

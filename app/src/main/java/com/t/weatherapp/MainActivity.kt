@@ -8,7 +8,6 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
 import com.google.android.gms.location.LocationServices
@@ -36,22 +35,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
 
         setContent {
-            WeatherScreen(
-                permissionGranted = permissionGranted,
-                locationName = locationName,
-                onRequestPermissions = {
-                    locationPermissionLauncher.launch(
-                        arrayOf(
-                            Manifest.permission.ACCESS_FINE_LOCATION,
-                            Manifest.permission.ACCESS_COARSE_LOCATION
-                        )
-                    )
-                }
-            )
-
             LaunchedEffect(Unit) {
                 val prefs = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
                 val savedGranted = prefs.getBoolean("location_granted", false)
@@ -71,6 +56,19 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
+
+            WeatherScreen(
+                permissionGranted = permissionGranted,
+                locationName = locationName,
+                onRequestPermissions = {
+                    locationPermissionLauncher.launch(
+                        arrayOf(
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION
+                        )
+                    )
+                }
+            )
         }
     }
 

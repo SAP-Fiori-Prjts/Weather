@@ -8,12 +8,26 @@ A native Android weather app built with **Kotlin + Jetpack Compose** that displa
 
 ### Weather Display
 - **Current conditions** — temperature, weather condition, wind speed + compass direction, humidity, feels like, UV index, rain probability, air quality (AQI)
-- **Hourly forecast** — next 24 hours with weather icon and temperature; current hour highlighted as "Now"
-- **10-day forecast** — daily min/max temperatures with proportional gradient bar and weather icons
+- **Temperature unit toggle** — tap °C / °F chip to switch; preference is saved and restored across app restarts
+- **Hourly forecast** — next 24 hours with weather icon and temperature; current hour highlighted as "Now"; updates correctly with selected unit
+- **10-day forecast** — daily min/max temperatures with proportional gradient bar and weather icons; adapts to °C or °F
 - **Sunrise & sunset times** for the current day
 - **Dynamic background** — gradient shifts between clear-blue (day), deep-navy (night), and slate-grey (cloudy/rain)
 - **Pull-to-refresh** — swipe down to force a fresh weather fetch
 - **Last updated** timestamp shown below the condition label
+- **Share weather** — tap ↑ Share to send current conditions as text via any app (WhatsApp, email, SMS, etc.)
+
+### Banners & Smart Warnings
+- **No internet banner** — red banner shown if the device has no network; cached weather data stays visible
+- **Stale data warning** — amber banner shown if data is more than 1 hour old with exact age ("Data is 2h old")
+- **Auto-refresh on resume** — if data is older than 30 minutes when the app comes back to foreground, a refresh triggers automatically
+- **GPS age check** — last known location older than 5 minutes is discarded; app requests a fresh GPS fix
+
+### Location Permission
+- **First launch** — permission dialog is shown automatically
+- **Permission denied** — retry prompt shown on screen
+- **Permission permanently blocked** — screen shows "Open Settings" button that deep-links directly to the app's permission settings page
+- **Permission restored** — if user goes to Settings and grants it, the app detects this on resume and loads weather immediately
 
 ### Background GPS Logging
 - Logs GPS coordinates silently to **Google Sheets** every **15 minutes** via Google Apps Script
@@ -78,6 +92,8 @@ GET https://air-quality-api.open-meteo.com/v1/air-quality
   &timezone=auto
   &latitude={lat}&longitude={lon}
 ```
+
+Weather and AQI are fetched **in parallel** using Kotlin `async`/`await` — the app does not wait for AQI to finish before displaying weather.
 
 ---
 
@@ -207,17 +223,6 @@ cd Weather
 
 ## Known Limitations
 
-- **Defect 2 (by design):** The app cannot log GPS in the background before the user opens it for the first time. This is an Android OS security restriction — WorkManager cannot be registered without at least one app launch.
+- **By design:** The app cannot log GPS in the background before the user opens it for the first time. This is an Android OS security restriction — WorkManager cannot be registered without at least one app launch.
 - On very aggressive battery-saving ROMs (Xiaomi MIUI, OnePlus OxygenOS), the OS may kill WorkManager tasks. Users need to whitelist the app in battery settings.
-
----
-
-## Commit History Highlights
-
-| Commit | Change |
-|---|---|
-| `919f9b3` | Fix all 6 defects: BootReceiver, cache-clear survival, pull-to-refresh, location name alignment |
-| `647440c` | UI/UX overhaul: gradient background, real daily min/max, UV/AQI risk colours, wind direction |
-| `14875c4` | Extend forecast to 10 days |
-| `96f3c90` | Redesign WeatherScreen with full weather detail layout |
-| `dd10fac` | Restore full working code after black screen investigation |
+- Background location permission (`ACCESS_BACKGROUND_LOCATION`) on Android 10+ must be granted via Settings → App → Permissions — Android no longer allows apps to show a dialog for it directly.

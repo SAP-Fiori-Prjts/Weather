@@ -3,9 +3,14 @@ package com.t.weatherapp
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.Uri
 import android.location.Geocoder
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -17,6 +22,7 @@ import androidx.work.WorkManager
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import retrofit2.Retrofit
@@ -29,77 +35,90 @@ import java.util.concurrent.TimeUnit
 
 class MainActivity : ComponentActivity() {
 
-    private var uiTemperature by mutableStateOf("--")
-    private var uiSubtitleStatus by mutableStateOf("Locating device...")
+    // ── UI state ──────────────────────────────────────────────────────────────
+    private var uiSubtitleStatus         by mutableStateOf("Locating device...")
     private var isLocationPermissionGranted by mutableStateOf(false)
-    private var hourlyForecastList by mutableStateOf<List<Double>>(emptyList())
-    private var hourlyWeatherCodesList by mutableStateOf<List<Int>>(emptyList())
-    private var uiLocationName by mutableStateOf("My Location")
-    private var deviceCurrentHour by mutableStateOf(0)
-    private var uiSunriseTime by mutableStateOf("--:-- AM")
-    private var uiSunsetTime by mutableStateOf("--:-- PM")
-    private var uiWeatherCode by mutableStateOf(0)
-    private var uiWindSpeed by mutableStateOf("-- km/h")
-    private var uiHumidity by mutableStateOf("--%")
-    private var uiFeelsLike by mutableStateOf("--°")
-    private var uiUVIndex by mutableStateOf("--")
-    private var uiPrecipitationProb by mutableStateOf("--%")
-    private var uiAirQualityText by mutableStateOf("--")
-    private var isNightModeActive by mutableStateOf(false)
-    private var dailyWeatherCodesList by mutableStateOf<List<Int>>(emptyList())
-    private var dailyMinTempsList by mutableStateOf<List<Double>>(emptyList())
-    private var dailyMaxTempsList by mutableStateOf<List<Double>>(emptyList())
-    private var uiLastUpdated by mutableStateOf("")
-    private var isRefreshing by mutableStateOf(false)
+    private var isPermissionPermanentlyDenied by mutableStateOf(false)
+    private var hourlyForecastList       by mutableStateOf<List<Double>>(emptyList())
+    private var hourlyWeatherCodesList   by mutableStateOf<List<Int>>(emptyList())
+    private var uiLocationName           by mutableStateOf("My Location")
+    private var deviceCurrentHour        by mutableStateOf(0)
+    private var uiSunriseTime            by mutableStateOf("--:-- AM")
+    private var uiSunsetTime             by mutableStateOf("--:-- PM")
+    private var uiWeatherCode            by mutableStateOf(0)
+    private var uiWindSpeed              by mutableStateOf("-- km/h")
+    private var uiHumidity               by mutableStateOf("--%")
+    private var uiPrecipitationProb      by mutableStateOf("--%")
+    private var uiAirQualityText         by mutableStateOf("--")
+    private var uiUVIndex                by mutableStateOf("--")
+    private var isNightModeActive        by mutableStateOf(false)
+    private var dailyWeatherCodesList    by mutableStateOf<List<Int>>(emptyList())
+    private var dailyMinTempsList        by mutableStateOf<List<Double>>(emptyList())
+    private var dailyMaxTempsList        by mutableStateOf<List<Double>>(emptyList())
+    private var uiLastUpdated            by mutableStateOf("")
+    private var isRefreshing             by mutableStateOf(false)
+    private var isOffline                by mutableStateOf(false)
+
+    // Raw Celsius values — WeatherScreen converts to °C or °F for display
+    private var currentTempCelsius       by mutableStateOf(0.0)
+    private var feelsLikeCelsius         by mutableStateOf(0.0)
+    private var isCelsius                by mutableStateOf(true)
+    private var lastFetchTimestamp       by mutableStateOf(0L)
 
     private var backgroundLocationRequested = false
 
+    // ── Network / API ─────────────────────────────────────────────────────────
     private val weatherRetrofit by lazy {
         Retrofit.Builder()
             .baseUrl("https://api.open-meteo.com/")
             .addConverterFactory(GsonConverterFactory.create())
             .build()
     }
-
     private val aqiRetrofit by lazy {
         Retrofit.Builder()
             .baseUrl("https://air-quality-api.open-meteo.com/")
             .addConverterFactory(GsonConverterFactory.create())
             .build()
     }
-
-    private val weatherApiService by lazy { weatherRetrofit.create(WeatherApiService::class.java) }
+    private val weatherApiService    by lazy { weatherRetrofit.create(WeatherApiService::class.java) }
     private val airQualityApiService by lazy { aqiRetrofit.create(AirQualityApiService::class.java) }
 
+    // ── Permission launchers ──────────────────────────────────────────────────
     private val backgroundLocationLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) ensureTrackingRunning()
-    }
+    ) { granted -> if (granted) ensureTrackingRunning() }
 
     private val locationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
         val granted = permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true
-                || permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+                   || permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         if (granted) {
             getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
                 .edit().putBoolean("location_granted", true).apply()
             isLocationPermissionGranted = true
+            isPermissionPermanentlyDenied = false
             fetchLocationAndWeather()
             requestBackgroundLocationIfNeeded()
         } else {
-            uiSubtitleStatus = "Location permission denied."
+            // Detect "Don't ask again" — shouldShowRequestPermissionRationale returns false
+            val canAskAgain = shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)
+            isPermissionPermanentlyDenied = !canAskAgain
+            uiSubtitleStatus = if (isPermissionPermanentlyDenied)
+                "Permission blocked — open Settings to allow"
+            else
+                "Location permission denied."
         }
     }
 
+    // ── Lifecycle ─────────────────────────────────────────────────────────────
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
         setContent {
             LaunchedEffect(Unit) {
                 val prefs = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
                 val savedGranted = prefs.getBoolean("location_granted", false)
+                isCelsius = prefs.getBoolean("is_celsius", true)
                 val systemGranted = androidx.core.content.ContextCompat.checkSelfPermission(
                     this@MainActivity, Manifest.permission.ACCESS_FINE_LOCATION
                 ) == android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -119,48 +138,70 @@ class MainActivity : ComponentActivity() {
             }
 
             WeatherScreen(
-                locationName = uiLocationName,
-                temperatureText = uiTemperature,
-                statusText = uiSubtitleStatus,
-                hourlyForecast = hourlyForecastList,
-                hourlyWeatherCodes = hourlyWeatherCodesList,
-                dailyWeatherCodes = dailyWeatherCodesList,
-                dailyMinTemps = dailyMinTempsList,
-                dailyMaxTemps = dailyMaxTempsList,
-                currentHour = deviceCurrentHour,
-                sunriseTime = uiSunriseTime,
-                sunsetTime = uiSunsetTime,
-                currentWeatherCode = uiWeatherCode,
-                windSpeed = uiWindSpeed,
-                humidity = uiHumidity,
-                feelsLike = uiFeelsLike,
-                uvIndex = uiUVIndex,
-                rainProbability = uiPrecipitationProb,
-                airQualityLabel = uiAirQualityText,
-                lastUpdated = uiLastUpdated,
-                isNightMode = isNightModeActive,
-                isPermissionGranted = isLocationPermissionGranted,
-                isRefreshing = isRefreshing,
-                onRefresh = { fetchLocationAndWeather() },
-                onRequestPermissions = {
+                locationName              = uiLocationName,
+                currentTempC              = currentTempCelsius,
+                feelsLikeC                = feelsLikeCelsius,
+                isCelsius                 = isCelsius,
+                statusText                = uiSubtitleStatus,
+                hourlyForecast            = hourlyForecastList,
+                hourlyWeatherCodes        = hourlyWeatherCodesList,
+                dailyWeatherCodes         = dailyWeatherCodesList,
+                dailyMinTemps             = dailyMinTempsList,
+                dailyMaxTemps             = dailyMaxTempsList,
+                currentHour               = deviceCurrentHour,
+                sunriseTime               = uiSunriseTime,
+                sunsetTime                = uiSunsetTime,
+                currentWeatherCode        = uiWeatherCode,
+                windSpeed                 = uiWindSpeed,
+                humidity                  = uiHumidity,
+                uvIndex                   = uiUVIndex,
+                rainProbability           = uiPrecipitationProb,
+                airQualityLabel           = uiAirQualityText,
+                lastUpdated               = uiLastUpdated,
+                lastFetchTimestamp        = lastFetchTimestamp,
+                isNightMode               = isNightModeActive,
+                isPermissionGranted       = isLocationPermissionGranted,
+                isPermissionPermanentlyDenied = isPermissionPermanentlyDenied,
+                isOffline                 = isOffline,
+                isRefreshing              = isRefreshing,
+                onRefresh                 = { fetchLocationAndWeather() },
+                onToggleUnit              = { toggleTemperatureUnit() },
+                onShare                   = { shareWeather() },
+                onRequestPermissions      = {
                     locationPermissionLauncher.launch(
                         arrayOf(
                             Manifest.permission.ACCESS_FINE_LOCATION,
                             Manifest.permission.ACCESS_COARSE_LOCATION
                         )
                     )
-                }
+                },
+                onOpenSettings            = { openAppSettings() }
             )
         }
     }
 
     override fun onResume() {
         super.onResume()
-        if (isLocationPermissionGranted && hourlyForecastList.isEmpty() && !isRefreshing) {
+        // Re-check permission in case user just came back from Settings
+        val nowGranted = androidx.core.content.ContextCompat.checkSelfPermission(
+            this, Manifest.permission.ACCESS_FINE_LOCATION
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (nowGranted && !isLocationPermissionGranted) {
+            isLocationPermissionGranted = true
+            isPermissionPermanentlyDenied = false
+            fetchLocationAndWeather()
+            requestBackgroundLocationIfNeeded()
+            return
+        }
+        // Auto-refresh if data is stale (>30 min) or missing
+        val thirtyMin = 30 * 60 * 1000L
+        val isStale = lastFetchTimestamp > 0 && (System.currentTimeMillis() - lastFetchTimestamp) > thirtyMin
+        if (isLocationPermissionGranted && (hourlyForecastList.isEmpty() || isStale) && !isRefreshing) {
             fetchLocationAndWeather()
         }
     }
 
+    // ── Permission / tracking helpers ─────────────────────────────────────────
     private fun requestBackgroundLocationIfNeeded() {
         if (backgroundLocationRequested) return
         backgroundLocationRequested = true
@@ -175,7 +216,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    fun ensureTrackingRunning() {
+    private fun ensureTrackingRunning() {
         val req = PeriodicWorkRequestBuilder<LocationLoggingWorker>(15, TimeUnit.MINUTES).build()
         WorkManager.getInstance(this).enqueueUniquePeriodicWork(
             "BackgroundLocationTracker",
@@ -184,15 +225,42 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    private fun openAppSettings() {
+        startActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.fromParts("package", packageName, null)
+            }
+        )
+    }
+
+    // ── Location + weather fetch ──────────────────────────────────────────────
     @SuppressLint("MissingPermission")
     private fun fetchLocationAndWeather() {
         if (isRefreshing) return
+        isOffline = !isNetworkAvailable()
+        if (isOffline && hourlyForecastList.isNotEmpty()) return  // keep showing cached data
+
         isRefreshing = true
         uiSubtitleStatus = "Finding your location..."
         val fusedClient = LocationServices.getFusedLocationProviderClient(this)
+
         fusedClient.lastLocation.addOnSuccessListener { last ->
             if (last != null) {
-                processLocationAndFetchWeather(last.latitude, last.longitude)
+                val ageMs = System.currentTimeMillis() - last.time
+                if (ageMs < 5 * 60 * 1000L) {
+                    processLocationAndFetchWeather(last.latitude, last.longitude)
+                } else {
+                    // Last location is stale — get fresh fix, fall back to stale if needed
+                    uiSubtitleStatus = "Updating GPS..."
+                    fusedClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
+                        .addOnSuccessListener { loc ->
+                            processLocationAndFetchWeather(
+                                loc?.latitude ?: last.latitude,
+                                loc?.longitude ?: last.longitude
+                            )
+                        }
+                        .addOnFailureListener { processLocationAndFetchWeather(last.latitude, last.longitude) }
+                }
             } else {
                 uiSubtitleStatus = "Waiting for GPS fix..."
                 fusedClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
@@ -219,53 +287,55 @@ class MainActivity : ComponentActivity() {
         deviceCurrentHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         isNightModeActive = (deviceCurrentHour < 6 || deviceCurrentHour >= 19)
 
-        // Use lifecycleScope — tied to activity, auto-cancelled on destroy
         lifecycleScope.launch {
-            // Reverse geocode
-            try {
-                val geocoder = Geocoder(this@MainActivity, Locale.getDefault())
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    geocoder.getFromLocation(lat, lon, 1) { addresses ->
-                        val name = addresses.firstOrNull()?.locality
-                            ?: addresses.firstOrNull()?.subAdminArea
+            // Geocode in parallel with weather+AQI
+            launch {
+                try {
+                    val geocoder = Geocoder(this@MainActivity, Locale.getDefault())
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        geocoder.getFromLocation(lat, lon, 1) { addresses ->
+                            uiLocationName = addresses.firstOrNull()?.locality
+                                ?: addresses.firstOrNull()?.subAdminArea
+                                ?: "My Location"
+                        }
+                    } else {
+                        @Suppress("DEPRECATION")
+                        val addresses = withContext(Dispatchers.IO) { geocoder.getFromLocation(lat, lon, 1) }
+                        uiLocationName = addresses?.firstOrNull()?.locality
+                            ?: addresses?.firstOrNull()?.subAdminArea
                             ?: "My Location"
-                        uiLocationName = name
                     }
-                } else {
-                    @Suppress("DEPRECATION")
-                    val addresses = withContext(Dispatchers.IO) {
-                        geocoder.getFromLocation(lat, lon, 1)
-                    }
-                    uiLocationName = addresses?.firstOrNull()?.locality
-                        ?: addresses?.firstOrNull()?.subAdminArea
-                        ?: "My Location"
-                }
-            } catch (e: Exception) { /* keep previous name */ }
+                } catch (_: Exception) { }
+            }
 
-            // Weather fetch
             try {
-                val response = withContext(Dispatchers.IO) { weatherApiService.getWeather(lat, lon) }
+                // ── Parallel fetch: weather + AQI at the same time ────────────
+                val weatherDeferred = async(Dispatchers.IO) { weatherApiService.getWeather(lat, lon) }
+                val aqiDeferred     = async(Dispatchers.IO) {
+                    try { airQualityApiService.getAirQuality(lat, lon) } catch (_: Exception) { null }
+                }
 
-                uiTemperature = "${response.currentWeather.temperature.toInt()}"
-                uiWeatherCode = response.currentWeather.weatherCode
-                uiSubtitleStatus = getWeatherConditionLabel(uiWeatherCode)
+                val response = weatherDeferred.await()
+
+                currentTempCelsius = response.currentWeather.temperature
+                uiWeatherCode      = response.currentWeather.weatherCode
+                uiSubtitleStatus   = getWeatherConditionLabel(uiWeatherCode)
                 val dir = windDirectionLabel(response.currentWeather.winddirection)
-                uiWindSpeed = "${response.currentWeather.windSpeed} km/h $dir"
+                uiWindSpeed        = "${response.currentWeather.windSpeed} km/h $dir"
 
-                hourlyForecastList = response.hourly.temperatureList.take(240)
+                hourlyForecastList     = response.hourly.temperatureList.take(240)
                 hourlyWeatherCodesList = response.hourly.weathercodeList?.take(240) ?: emptyList()
-                dailyWeatherCodesList = response.daily.dailyWeatherCodes
-                dailyMinTempsList = response.daily.dailyMinList ?: emptyList()
-                dailyMaxTempsList = response.daily.dailyMaxList ?: emptyList()
+                dailyWeatherCodesList  = response.daily.dailyWeatherCodes
+                dailyMinTempsList      = response.daily.dailyMinList ?: emptyList()
+                dailyMaxTempsList      = response.daily.dailyMaxList ?: emptyList()
 
                 val h = deviceCurrentHour
-                response.hourly.humidityList?.getOrNull(h)?.let    { uiHumidity = "${it.toInt()}%" }
-                response.hourly.feelsLikeList?.getOrNull(h)?.let   { uiFeelsLike = "${it.toInt()}°" }
-                response.hourly.rainProbList?.getOrNull(h)?.let    { uiPrecipitationProb = "${it.toInt()}%" }
-                response.hourly.uvIndexList?.getOrNull(h)?.let     { uiUVIndex = "${it.toInt()}" }
+                response.hourly.humidityList?.getOrNull(h)?.let  { uiHumidity           = "${it.toInt()}%" }
+                response.hourly.feelsLikeList?.getOrNull(h)?.let { feelsLikeCelsius      = it }
+                response.hourly.rainProbList?.getOrNull(h)?.let  { uiPrecipitationProb  = "${it.toInt()}%" }
+                response.hourly.uvIndexList?.getOrNull(h)?.let   { uiUVIndex            = "${it.toInt()}" }
 
-                // Use Locale.ENGLISH for ISO date strings from API
-                val apiFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.ENGLISH)
+                val apiFormat     = SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.ENGLISH)
                 val displayFormat = SimpleDateFormat("h:mm a", Locale.ENGLISH)
                 response.daily.sunriseList?.firstOrNull()?.let { s ->
                     apiFormat.parse(s)?.let { uiSunriseTime = displayFormat.format(it) }
@@ -274,24 +344,62 @@ class MainActivity : ComponentActivity() {
                     apiFormat.parse(s)?.let { uiSunsetTime = displayFormat.format(it) }
                 }
 
-                uiLastUpdated = SimpleDateFormat("h:mm a", Locale.ENGLISH).format(Date())
+                lastFetchTimestamp = System.currentTimeMillis()
+                uiLastUpdated      = SimpleDateFormat("h:mm a", Locale.ENGLISH).format(Date())
+                isOffline          = false
 
-                // AQI — separate API call to correct host
-                try {
-                    val aqi = withContext(Dispatchers.IO) { airQualityApiService.getAirQuality(lat, lon) }
-                    aqi.hourly.aqiList?.getOrNull(h)?.let {
-                        uiAirQualityText = transformAqiToText(it.toInt())
-                    }
-                } catch (e: Exception) {
-                    uiAirQualityText = "N/A"
+                // AQI result (may be null if failed)
+                aqiDeferred.await()?.hourly?.aqiList?.getOrNull(h)?.let {
+                    uiAirQualityText = transformAqiToText(it.toInt())
                 }
 
             } catch (e: Exception) {
                 uiSubtitleStatus = "Network error — pull to retry"
+                isOffline = !isNetworkAvailable()
             } finally {
                 isRefreshing = false
             }
         }
+    }
+
+    // ── Action handlers ───────────────────────────────────────────────────────
+    private fun toggleTemperatureUnit() {
+        isCelsius = !isCelsius
+        getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+            .edit().putBoolean("is_celsius", isCelsius).apply()
+    }
+
+    private fun shareWeather() {
+        val unit = if (isCelsius) "°C" else "°F"
+        val temp = toDisplayTempValue(currentTempCelsius, isCelsius)
+        val feels = toDisplayTempValue(feelsLikeCelsius, isCelsius)
+        val text = buildString {
+            appendLine("🌤 Weather in $uiLocationName")
+            appendLine("$temp$unit — $uiSubtitleStatus")
+            appendLine("💨 Wind: $uiWindSpeed")
+            appendLine("💧 Humidity: $uiHumidity  |  🌡 Feels like: $feels$unit")
+            appendLine("🌧 Rain: $uiPrecipitationProb  |  ☀️ UV Index: $uiUVIndex")
+            appendLine("🌿 Air Quality: $uiAirQualityText")
+            appendLine("🌅 Sunrise: $uiSunriseTime  |  🌇 Sunset: $uiSunsetTime")
+            if (uiLastUpdated.isNotEmpty()) appendLine("Updated: $uiLastUpdated")
+        }
+        startActivity(
+            Intent.createChooser(
+                Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, text.trim())
+                },
+                "Share Weather"
+            )
+        )
+    }
+
+    // ── Utilities ─────────────────────────────────────────────────────────────
+    private fun isNetworkAvailable(): Boolean {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+               caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     }
 
     private fun windDirectionLabel(degrees: Int): String {
@@ -299,6 +407,9 @@ class MainActivity : ComponentActivity() {
         return dirs[((degrees + 22.5) / 45).toInt() % 8]
     }
 }
+
+fun toDisplayTempValue(celsius: Double, isCelsius: Boolean): Int =
+    if (isCelsius) celsius.toInt() else ((celsius * 9.0 / 5.0) + 32).toInt()
 
 private fun transformAqiToText(aqi: Int) = when {
     aqi <= 20 -> "Excellent"

@@ -2,6 +2,7 @@ package com.t.weatherapp
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -26,29 +27,35 @@ import androidx.compose.ui.unit.sp
 import java.util.Calendar
 
 // ── Palette ───────────────────────────────────────────────────────────────────
-private val GradientDayTop   = Color(0xFF1A3A6B)
-private val GradientDayMid   = Color(0xFF1D4ED8)
-private val GradientDayBot   = Color(0xFF0F172A)
-private val GradientNightTop = Color(0xFF0A0F1E)
-private val GradientNightMid = Color(0xFF0F1B35)
-private val GradientNightBot = Color(0xFF050A14)
-private val GradientCloudTop = Color(0xFF2C3E50)
-private val GradientCloudMid = Color(0xFF3D5166)
-private val GradientCloudBot = Color(0xFF1A252F)
-private val CardBg           = Color(0x33FFFFFF)
-private val CardBg2          = Color(0x22FFFFFF)
-private val White            = Color.White
-private val SubText          = Color(0xCCFFFFFF)
-private val AccentBlue       = Color(0xFF60A5FA)
-private val RiskGreen        = Color(0xFF4ADE80)
-private val RiskYellow       = Color(0xFFFACC15)
-private val RiskOrange       = Color(0xFFFB923C)
-private val RiskRed          = Color(0xFFF87171)
+private val GradientDayTop    = Color(0xFF1A3A6B)
+private val GradientDayMid    = Color(0xFF1D4ED8)
+private val GradientDayBot    = Color(0xFF0F172A)
+private val GradientNightTop  = Color(0xFF0A0F1E)
+private val GradientNightMid  = Color(0xFF0F1B35)
+private val GradientNightBot  = Color(0xFF050A14)
+private val GradientCloudTop  = Color(0xFF2C3E50)
+private val GradientCloudMid  = Color(0xFF3D5166)
+private val GradientCloudBot  = Color(0xFF1A252F)
+private val CardBg            = Color(0x33FFFFFF)
+private val CardBg2           = Color(0x22FFFFFF)
+private val White             = Color.White
+private val SubText           = Color(0xCCFFFFFF)
+private val AccentBlue        = Color(0xFF60A5FA)
+private val RiskGreen         = Color(0xFF4ADE80)
+private val RiskYellow        = Color(0xFFFACC15)
+private val RiskOrange        = Color(0xFFFB923C)
+private val RiskRed           = Color(0xFFF87171)
+private val BannerAmber       = Color(0xFFF59E0B)
+private val BannerRed         = Color(0xFFEF4444)
+
+private val AQI_LABELS = setOf("Excellent", "Good", "Moderate", "Poor", "Hazardous")
 
 @Composable
 fun WeatherScreen(
     locationName: String,
-    temperatureText: String,
+    currentTempC: Double,
+    feelsLikeC: Double,
+    isCelsius: Boolean,
     statusText: String,
     hourlyForecast: List<Double>,
     hourlyWeatherCodes: List<Int>,
@@ -61,16 +68,21 @@ fun WeatherScreen(
     currentWeatherCode: Int,
     windSpeed: String,
     humidity: String,
-    feelsLike: String,
     uvIndex: String,
     rainProbability: String,
     airQualityLabel: String,
     lastUpdated: String,
+    lastFetchTimestamp: Long,
     isNightMode: Boolean,
     isPermissionGranted: Boolean,
+    isPermissionPermanentlyDenied: Boolean,
+    isOffline: Boolean,
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
-    onRequestPermissions: () -> Unit
+    onToggleUnit: () -> Unit,
+    onShare: () -> Unit,
+    onRequestPermissions: () -> Unit,
+    onOpenSettings: () -> Unit
 ) {
     val gradientColors = when {
         isNightMode -> listOf(GradientNightTop, GradientNightMid, GradientNightBot)
@@ -96,25 +108,42 @@ fun WeatherScreen(
                 Spacer(Modifier.height(28.dp))
                 Text("Weather", color = White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(10.dp))
-                Text(
-                    "Grant location access to see real-time weather for your area.",
-                    color = SubText, fontSize = 15.sp,
-                    textAlign = TextAlign.Center, lineHeight = 22.sp
-                )
-                Spacer(Modifier.height(36.dp))
-                Button(
-                    onClick = onRequestPermissions,
-                    colors = ButtonDefaults.buttonColors(containerColor = AccentBlue),
-                    modifier = Modifier.fillMaxWidth().height(54.dp),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Text("Grant Location Permission", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                if (isPermissionPermanentlyDenied) {
+                    Text(
+                        "Location permission was blocked. Open Settings and allow location access to continue.",
+                        color = SubText, fontSize = 15.sp,
+                        textAlign = TextAlign.Center, lineHeight = 22.sp
+                    )
+                    Spacer(Modifier.height(36.dp))
+                    Button(
+                        onClick = onOpenSettings,
+                        colors = ButtonDefaults.buttonColors(containerColor = BannerAmber),
+                        modifier = Modifier.fillMaxWidth().height(54.dp),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text("Open Settings", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                } else {
+                    Text(
+                        "Grant location access to see real-time weather for your area.",
+                        color = SubText, fontSize = 15.sp,
+                        textAlign = TextAlign.Center, lineHeight = 22.sp
+                    )
+                    Spacer(Modifier.height(36.dp))
+                    Button(
+                        onClick = onRequestPermissions,
+                        colors = ButtonDefaults.buttonColors(containerColor = AccentBlue),
+                        modifier = Modifier.fillMaxWidth().height(54.dp),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text("Grant Location Permission", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
             return
         }
 
-        // ── Loading screen — show while first fetch is in progress ───────────
+        // ── Initial loading screen ────────────────────────────────────────────
         if (hourlyForecast.isEmpty()) {
             Column(
                 modifier = Modifier.fillMaxSize(),
@@ -128,7 +157,7 @@ fun WeatherScreen(
             return
         }
 
-        // ── Pull-to-refresh wrapper ───────────────────────────────────────────
+        // ── Main content ──────────────────────────────────────────────────────
         val pullState = rememberPullToRefreshState()
         PullToRefreshBox(
             isRefreshing = isRefreshing,
@@ -145,62 +174,77 @@ fun WeatherScreen(
             ) {
                 Spacer(Modifier.height(60.dp))
 
-                // ── Hero section ─────────────────────────────────────────────
-                // Location name — left-aligned, large
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                // ── Location + action buttons row ─────────────────────────────
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text("📍", fontSize = 18.sp)
                     Spacer(Modifier.width(4.dp))
                     Text(
                         text = locationName,
                         color = White,
-                        fontSize = 28.sp,
+                        fontSize = 26.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.2.sp
+                        modifier = Modifier.weight(1f)
                     )
+                    // °C / °F toggle
+                    ChipButton(text = if (isCelsius) "°C" else "°F", onClick = onToggleUnit)
+                    Spacer(Modifier.width(8.dp))
+                    // Share button
+                    ChipButton(text = "↑ Share", onClick = onShare)
                 }
                 Spacer(Modifier.height(16.dp))
 
-                // Large weather icon — left aligned
+                // ── Banners ───────────────────────────────────────────────────
+                if (isOffline) {
+                    BannerCard(
+                        icon = "📵",
+                        message = "No internet — showing last saved data",
+                        color = BannerRed
+                    )
+                    Spacer(Modifier.height(10.dp))
+                }
+
+                val isStale = lastFetchTimestamp > 0 &&
+                    (System.currentTimeMillis() - lastFetchTimestamp) > 60 * 60 * 1000L
+                if (isStale && !isOffline) {
+                    val hoursAgo = ((System.currentTimeMillis() - lastFetchTimestamp) / 3_600_000L).toInt()
+                    BannerCard(
+                        icon = "⏱",
+                        message = "Data is ${hoursAgo}h old — pull down to refresh",
+                        color = BannerAmber
+                    )
+                    Spacer(Modifier.height(10.dp))
+                }
+
+                // ── Hero ──────────────────────────────────────────────────────
                 Text(weatherIcon(currentWeatherCode), fontSize = 72.sp)
                 Spacer(Modifier.height(4.dp))
 
-                // Temperature
                 Text(
-                    text = "$temperatureText°",
+                    text = "${toDisplayTempValue(currentTempC, isCelsius)}°",
                     color = White,
                     fontSize = 96.sp,
                     fontWeight = FontWeight.Thin,
                     lineHeight = 96.sp
                 )
-
-                // Condition
-                Text(
-                    text = statusText,
-                    color = White,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Medium
-                )
+                Text(statusText, color = White, fontSize = 22.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.height(6.dp))
 
-                // Last updated
                 if (lastUpdated.isNotEmpty()) {
-                    Text(
-                        text = "Updated $lastUpdated",
-                        color = SubText,
-                        fontSize = 12.sp
-                    )
+                    Text("Updated $lastUpdated", color = SubText, fontSize = 12.sp)
                 }
                 Spacer(Modifier.height(28.dp))
 
-                // ── Sunrise / Sunset ─────────────────────────────────────────
+                // ── Sunrise / Sunset ──────────────────────────────────────────
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(18.dp),
                     colors = CardDefaults.cardColors(containerColor = CardBg)
                 ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth()
                             .padding(vertical = 14.dp, horizontal = 28.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically
@@ -211,12 +255,7 @@ fun WeatherScreen(
                             Text("Sunrise", color = SubText, fontSize = 12.sp)
                             Text(sunriseTime, color = White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                         }
-                        Box(
-                            modifier = Modifier
-                                .width(1.dp)
-                                .height(52.dp)
-                                .background(Color(0x44FFFFFF))
-                        )
+                        Box(Modifier.width(1.dp).height(52.dp).background(Color(0x44FFFFFF)))
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text("🌇", fontSize = 28.sp)
                             Spacer(Modifier.height(4.dp))
@@ -227,14 +266,14 @@ fun WeatherScreen(
                 }
                 Spacer(Modifier.height(22.dp))
 
-                // ── Hourly Forecast ──────────────────────────────────────────
+                // ── Hourly Forecast ───────────────────────────────────────────
                 SectionLabel("HOURLY FORECAST")
                 Spacer(Modifier.height(10.dp))
                 val hourlyItems = (0 until 24).map { index ->
                     val absIndex = currentHour + index
                     Triple(
                         if (index == 0) "Now" else "${(currentHour + index) % 24}:00",
-                        hourlyForecast.getOrElse(absIndex) { 20.0 }.toInt(),
+                        toDisplayTempValue(hourlyForecast.getOrElse(absIndex) { currentTempC }, isCelsius),
                         hourlyWeatherCodes.getOrElse(absIndex) { currentWeatherCode }
                     )
                 }
@@ -268,7 +307,7 @@ fun WeatherScreen(
                 }
                 Spacer(Modifier.height(22.dp))
 
-                // ── Current Conditions ───────────────────────────────────────
+                // ── Current Conditions ────────────────────────────────────────
                 SectionLabel("CURRENT CONDITIONS")
                 Spacer(Modifier.height(10.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -278,14 +317,18 @@ fun WeatherScreen(
                 }
                 Spacer(Modifier.height(10.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    val uvInt = uvIndex.replace("°", "").toIntOrNull() ?: 0
+                    val uvInt = uvIndex.toIntOrNull() ?: 0
+                    val feelsDisplay = "${toDisplayTempValue(feelsLikeC, isCelsius)}°"
                     StatTile(Modifier.weight(1f), "☀️", "UV Index", uvIndex, uvColor(uvInt))
-                    StatTile(Modifier.weight(1f), "🌿", "Air Quality", airQualityLabel, aqiColor(airQualityLabel))
-                    StatTile(Modifier.weight(1f), "🌡", "Feels Like", feelsLike, null)
+                    StatTile(
+                        Modifier.weight(1f), "🌿", "Air Quality", airQualityLabel,
+                        if (airQualityLabel in AQI_LABELS) aqiColor(airQualityLabel) else null
+                    )
+                    StatTile(Modifier.weight(1f), "🌡", "Feels Like", feelsDisplay, null)
                 }
                 Spacer(Modifier.height(22.dp))
 
-                // ── 10-Day Forecast ──────────────────────────────────────────
+                // ── 10-Day Forecast ───────────────────────────────────────────
                 SectionLabel("10-DAY FORECAST")
                 Spacer(Modifier.height(10.dp))
                 Card(
@@ -294,7 +337,6 @@ fun WeatherScreen(
                     colors = CardDefaults.cardColors(containerColor = CardBg2)
                 ) {
                     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                        val cal = Calendar.getInstance()
                         val dowNames = listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
                         val dayLabels = (0 until 10).map { offset ->
                             when (offset) {
@@ -312,16 +354,16 @@ fun WeatherScreen(
                         val range = (globalMax - globalMin).coerceAtLeast(1.0)
 
                         for (i in 0 until 10) {
-                            val code = dailyWeatherCodes.getOrElse(i) { 0 }
-                            val minT = dailyMinTemps.getOrElse(i) { 0.0 }.toInt()
-                            val maxT = dailyMaxTemps.getOrElse(i) { 0.0 }.toInt()
-                            val barStart = ((minT - globalMin) / range).toFloat()
-                            val barWidth = ((maxT - minT) / range).toFloat().coerceAtLeast(0.05f)
+                            val code   = dailyWeatherCodes.getOrElse(i) { 0 }
+                            val minC   = dailyMinTemps.getOrElse(i) { 0.0 }
+                            val maxC   = dailyMaxTemps.getOrElse(i) { 0.0 }
+                            val minT   = toDisplayTempValue(minC, isCelsius)
+                            val maxT   = toDisplayTempValue(maxC, isCelsius)
+                            val barStart = ((minC - globalMin) / range).toFloat()
+                            val barWidth = ((maxC - minC) / range).toFloat().coerceAtLeast(0.05f)
 
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 11.dp),
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
@@ -330,16 +372,10 @@ fun WeatherScreen(
                                     fontWeight = if (i == 0) FontWeight.Bold else FontWeight.Normal,
                                     modifier = Modifier.width(80.dp)
                                 )
+                                Text(weatherIcon(code), fontSize = 20.sp, modifier = Modifier.width(30.dp))
                                 Text(
-                                    text = weatherIcon(code),
-                                    fontSize = 20.sp,
-                                    modifier = Modifier.width(30.dp)
-                                )
-                                Text(
-                                    "$minT°",
-                                    color = SubText, fontSize = 13.sp,
-                                    modifier = Modifier.width(34.dp),
-                                    textAlign = TextAlign.End
+                                    "$minT°", color = SubText, fontSize = 13.sp,
+                                    modifier = Modifier.width(34.dp), textAlign = TextAlign.End
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Canvas(modifier = Modifier.weight(1f).height(5.dp)) {
@@ -359,9 +395,8 @@ fun WeatherScreen(
                                 }
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    "$maxT°",
-                                    color = White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.width(34.dp)
+                                    "$maxT°", color = White, fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold, modifier = Modifier.width(34.dp)
                                 )
                             }
                             if (i < 9) HorizontalDivider(color = Color(0x18FFFFFF), thickness = 0.5.dp)
@@ -374,27 +409,42 @@ fun WeatherScreen(
     }
 }
 
-// ── Helper composables ────────────────────────────────────────────────────────
+// ── Helpers ───────────────────────────────────────────────────────────────────
 
 @Composable
 private fun SectionLabel(text: String) {
-    Text(
-        text = text,
-        color = SubText,
-        fontSize = 11.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 1.2.sp
-    )
+    Text(text, color = SubText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp)
 }
 
 @Composable
-private fun StatTile(
-    modifier: Modifier,
-    icon: String,
-    label: String,
-    value: String,
-    riskColor: Color?
-) {
+private fun ChipButton(text: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .background(CardBg, RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+    ) {
+        Text(text, color = White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun BannerCard(icon: String, message: String, color: Color) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(color.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(icon, fontSize = 16.sp)
+        Spacer(Modifier.width(10.dp))
+        Text(message, color = White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun StatTile(modifier: Modifier, icon: String, label: String, value: String, riskColor: Color?) {
     Card(
         modifier = modifier,
         shape = RoundedCornerShape(16.dp),
@@ -412,18 +462,12 @@ private fun StatTile(
                 Text(value, color = White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 if (riskColor != null) {
                     Spacer(Modifier.width(6.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .background(riskColor, shape = RoundedCornerShape(50))
-                    )
+                    Box(Modifier.size(8.dp).background(riskColor, RoundedCornerShape(50)))
                 }
             }
         }
     }
 }
-
-// ── Pure helpers ──────────────────────────────────────────────────────────────
 
 private fun uvColor(uv: Int) = when {
     uv <= 2 -> RiskGreen

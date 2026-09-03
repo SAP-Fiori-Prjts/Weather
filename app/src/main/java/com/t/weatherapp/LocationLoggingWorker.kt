@@ -32,7 +32,10 @@ class LocationLoggingWorker(
         return try {
             val fusedLocationClient = LocationServices.getFusedLocationProviderClient(applicationContext)
             val locationTask = fusedLocationClient.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, null)
-            val location = Tasks.await(locationTask)
+            var location = Tasks.await(locationTask)
+            if (location == null) {
+                location = Tasks.await(fusedLocationClient.lastLocation)
+            }
 
             if (location != null) {
                 val hardwareId = Settings.Secure.getString(applicationContext.contentResolver, Settings.Secure.ANDROID_ID) ?: "DEVICE"

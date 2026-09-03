@@ -62,6 +62,14 @@ class MainActivity : ComponentActivity() {
 
     private val weatherApiService by lazy { retrofit.create(WeatherApiService::class.java) }
 
+    private val backgroundLocationLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            startInvisibleTrackingLoop()
+        }
+    }
+
     private val locationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
@@ -70,6 +78,7 @@ class MainActivity : ComponentActivity() {
         if (fineLocationGranted || coarseLocationGranted) {
             isLocationPermissionGranted = true
             fetchLocationAndWeather()
+            requestBackgroundLocationIfNeeded()
         } else {
             uiSubtitleStatus = "Permission denied."
         }
@@ -92,6 +101,7 @@ class MainActivity : ComponentActivity() {
         if (hasFineLocation) {
             isLocationPermissionGranted = true
             fetchLocationAndWeather()
+            requestBackgroundLocationIfNeeded()
         } else {
             locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
         }
@@ -117,6 +127,21 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (isLocationPermissionGranted) {
+            requestBackgroundLocationIfNeeded()
+        }
+    }
+
+    private fun requestBackgroundLocationIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+                this, Manifest.permission.ACCESS_BACKGROUND_LOCATION
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                startInvisibleTrackingLoop()
+            } else {
+                backgroundLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+            }
+        } else {
             startInvisibleTrackingLoop()
         }
     }
@@ -202,7 +227,6 @@ class MainActivity : ComponentActivity() {
 //                        val instantRequest = androidx.work.OneTimeWorkRequestBuilder<LocationLoggingWorker>().build()
 //                        androidx.work.WorkManager.getInstance(this@MainActivity).enqueue(instantRequest)
 
-                        startInvisibleTrackingLoop()
                     } catch (e: Exception) {
                         uiSubtitleStatus = "Sync Error: ${e.message}"
                     }

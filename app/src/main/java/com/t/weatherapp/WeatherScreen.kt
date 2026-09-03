@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.util.Calendar
 
 private val BgNight   = Color(0xFF0F172A)
 private val BgDay     = Color(0xFF1D4ED8)
@@ -232,8 +233,19 @@ fun WeatherScreen(
                 colors = CardDefaults.cardColors(containerColor = CardBg2)
             ) {
                 Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    val dayNames = listOf("Today", "Tomorrow", "Mon", "Tue", "Wed", "Thu", "Fri")
-                    for (i in 0 until 7) {
+                    val cal = Calendar.getInstance()
+                    val dowNames = listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
+                    val dayLabels = (0 until 10).map { offset ->
+                        when (offset) {
+                            0 -> "Today"
+                            1 -> "Tomorrow"
+                            else -> {
+                                cal.add(Calendar.DAY_OF_YEAR, if (offset == 2) 2 else 1)
+                                dowNames[cal.get(Calendar.DAY_OF_WEEK) - 1]
+                            }
+                        }
+                    }
+                    for (i in 0 until 10) {
                         val temp = hourlyForecast.getOrElse(i * 24) { 20.0 }.toInt()
                         val code = dailyWeatherCodes.getOrElse(i) { 0 }
                         val minTemp = (temp - 4)
@@ -243,7 +255,7 @@ fun WeatherScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = if (i < dayNames.size) dayNames[i] else "Day $i",
+                                text = dayLabels.getOrElse(i) { "Day $i" },
                                 color = White, fontSize = 14.sp,
                                 modifier = Modifier.width(70.dp)
                             )
@@ -262,7 +274,7 @@ fun WeatherScreen(
                             Spacer(Modifier.width(8.dp))
                             Text("$maxTemp°", color = White, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(36.dp))
                         }
-                        if (i < 6) Divider(color = Color(0x22FFFFFF), thickness = 0.5.dp)
+                        if (i < 9) Divider(color = Color(0x22FFFFFF), thickness = 0.5.dp)
                     }
                 }
             }

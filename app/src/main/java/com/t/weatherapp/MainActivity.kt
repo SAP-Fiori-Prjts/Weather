@@ -202,7 +202,7 @@ class MainActivity : ComponentActivity() {
                 uiWindSpeed = "${response.currentWeather.windSpeed} km/h"
 
                 val freshHourly = response.hourly.temperatureList
-                hourlyForecastList = if (!freshHourly.isNullOrEmpty()) freshHourly.take(168) else List(168) { 20.0 }
+                hourlyForecastList = if (!freshHourly.isNullOrEmpty()) freshHourly.take(240) else List(240) { 20.0 }
                 dailyWeatherCodesList = response.daily.dailyWeatherCodes
 
                 val h = deviceCurrentHour

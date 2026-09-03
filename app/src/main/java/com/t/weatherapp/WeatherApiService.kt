@@ -4,7 +4,7 @@ import retrofit2.http.GET
 import retrofit2.http.Query
 
 interface WeatherApiService {
-    @GET("v1/forecast?current_weather=true&hourly=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation_probability,uv_index&daily=weather_code,sunrise,sunset&timezone=auto")
+    @GET("v1/forecast?current_weather=true&hourly=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation_probability,uv_index&daily=weather_code,sunrise,sunset&timezone=auto&forecast_days=10")
     suspend fun getWeather(
         @Query("latitude") lat: Double,
         @Query("longitude") lon: Double

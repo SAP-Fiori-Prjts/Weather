@@ -114,8 +114,8 @@ fun WeatherScreen(
             return
         }
 
-        // ── Loading screen ────────────────────────────────────────────────────
-        if (hourlyForecast.isEmpty() && !isRefreshing) {
+        // ── Loading screen — show while first fetch is in progress ───────────
+        if (hourlyForecast.isEmpty()) {
             Column(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.Center,
@@ -301,8 +301,9 @@ fun WeatherScreen(
                                 0 -> "Today"
                                 1 -> "Tomorrow"
                                 else -> {
-                                    cal.add(Calendar.DAY_OF_YEAR, if (offset == 2) 2 else 1)
-                                    dowNames[cal.get(Calendar.DAY_OF_WEEK) - 1]
+                                    val c = Calendar.getInstance()
+                                    c.add(Calendar.DAY_OF_YEAR, offset)
+                                    dowNames[c.get(Calendar.DAY_OF_WEEK) - 1]
                                 }
                             }
                         }

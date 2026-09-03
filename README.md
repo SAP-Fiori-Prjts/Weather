@@ -96,21 +96,44 @@ The app posts JSON to a **Google Apps Script** web app URL which appends a row t
 }
 ```
 
-**Google Apps Script (deploy as web app):**
+**Google Sheets — required column headers (Row 1):**
+
+| A | B | C | D | E |
+|---|---|---|---|---|
+| Timestamp | Latitude | Longitude | Accuracy (m) | Device ID |
+
+**Google Apps Script — full working code (supports accuracy_meters):**
 ```javascript
 function doPost(e) {
-  var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
-  var data = JSON.parse(e.postData.contents);
-  sheet.appendRow([
-    data.timestamp,
-    data.latitude,
-    data.longitude,
-    data.accuracy_meters,
-    data.device_id
-  ]);
-  return ContentService.createTextOutput("OK");
+  try {
+    var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+    var data = JSON.parse(e.postData.contents);
+    sheet.appendRow([
+      data.timestamp,
+      data.latitude,
+      data.longitude,
+      data.accuracy_meters,
+      data.device_id
+    ]);
+    return ContentService
+      .createTextOutput(JSON.stringify({ status: "ok" }))
+      .setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return ContentService
+      .createTextOutput(JSON.stringify({ status: "error", message: err.toString() }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
 }
 ```
+
+**How to fix accuracy_meters not appearing in your sheet:**
+1. Open your Google Apps Script project (Extensions → Apps Script)
+2. Replace the existing `doPost` function with the code above
+3. Click **Deploy → Manage deployments**
+4. Click the pencil (edit) icon on the existing deployment
+5. Change **Version** to **"New version"**
+6. Click **Deploy** — the URL stays the same, no change needed in the app
+7. In the Google Sheet, make sure Row 1 has headers: `Timestamp | Latitude | Longitude | Accuracy (m) | Device ID`
 
 **Script URL** is hardcoded in `LocationLoggingWorker.kt`:
 ```

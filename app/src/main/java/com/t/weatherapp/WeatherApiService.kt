@@ -9,7 +9,10 @@ interface WeatherApiService {
         @Query("latitude") lat: Double,
         @Query("longitude") lon: Double
     ): WeatherResponse
+}
 
+// Separate interface — different base URL: air-quality-api.open-meteo.com
+interface AirQualityApiService {
     @GET("v1/air-quality?hourly=european_aqi&timezone=auto")
     suspend fun getAirQuality(
         @Query("latitude") lat: Double,

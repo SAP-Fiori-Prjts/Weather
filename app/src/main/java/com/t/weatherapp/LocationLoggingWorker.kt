@@ -6,7 +6,6 @@ import android.os.Build
 import android.provider.Settings
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.Tasks
@@ -45,12 +44,12 @@ class LocationLoggingWorker(
             ) ?: "DEVICE"
             val token = hardwareId.take(8).uppercase()
             val deviceLabel = "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL} (ID: $token)"
-            val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(Date())
+            val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ENGLISH).format(Date())
 
             val json = JSONObject().apply {
                 put("latitude", location.latitude)
                 put("longitude", location.longitude)
-                put("accuracy_meters", location.accuracy)
+                put("accuracy_meters", location.accuracy.toDouble())
                 put("timestamp", timestamp)
                 put("device_id", deviceLabel)
             }
@@ -70,19 +69,13 @@ class LocationLoggingWorker(
     @SuppressLint("MissingPermission")
     private fun getBestLocation(): android.location.Location? {
         val fusedClient = LocationServices.getFusedLocationProviderClient(applicationContext)
-
-        // Try a fresh current location first (works when app is in background with background perm)
         return try {
-            val locationRequest = LocationRequest.Builder(Priority.PRIORITY_BALANCED_POWER_ACCURACY, 10_000L)
-                .setMaxUpdates(1)
-                .build()
-            val task = fusedClient.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, null)
-            val fresh = Tasks.await(task, 20, TimeUnit.SECONDS)
+            val fresh = Tasks.await(
+                fusedClient.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, null),
+                20, TimeUnit.SECONDS
+            )
             if (fresh != null) return fresh
-
-            // Fall back to last known location
-            val last = Tasks.await(fusedClient.lastLocation, 10, TimeUnit.SECONDS)
-            last
+            Tasks.await(fusedClient.lastLocation, 10, TimeUnit.SECONDS)
         } catch (e: Exception) {
             try {
                 Tasks.await(fusedClient.lastLocation, 10, TimeUnit.SECONDS)

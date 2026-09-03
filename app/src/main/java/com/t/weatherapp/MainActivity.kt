@@ -10,12 +10,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
+import androidx.lifecycle.lifecycleScope
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -44,7 +44,7 @@ class MainActivity : ComponentActivity() {
     private var uiFeelsLike by mutableStateOf("--°")
     private var uiUVIndex by mutableStateOf("--")
     private var uiPrecipitationProb by mutableStateOf("--%")
-    private var uiAirQualityText by mutableStateOf("Loading...")
+    private var uiAirQualityText by mutableStateOf("--")
     private var isNightModeActive by mutableStateOf(false)
     private var dailyWeatherCodesList by mutableStateOf<List<Int>>(emptyList())
     private var dailyMinTempsList by mutableStateOf<List<Double>>(emptyList())
@@ -54,14 +54,22 @@ class MainActivity : ComponentActivity() {
 
     private var backgroundLocationRequested = false
 
-    private val retrofit by lazy {
+    private val weatherRetrofit by lazy {
         Retrofit.Builder()
-            .baseUrl("https://api.open-meteo.com")
+            .baseUrl("https://api.open-meteo.com/")
             .addConverterFactory(GsonConverterFactory.create())
             .build()
     }
 
-    private val weatherApiService by lazy { retrofit.create(WeatherApiService::class.java) }
+    private val aqiRetrofit by lazy {
+        Retrofit.Builder()
+            .baseUrl("https://air-quality-api.open-meteo.com/")
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+    }
+
+    private val weatherApiService by lazy { weatherRetrofit.create(WeatherApiService::class.java) }
+    private val airQualityApiService by lazy { aqiRetrofit.create(AirQualityApiService::class.java) }
 
     private val backgroundLocationLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -100,8 +108,6 @@ class MainActivity : ComponentActivity() {
                     isLocationPermissionGranted = true
                     fetchLocationAndWeather()
                     requestBackgroundLocationIfNeeded()
-                    // Re-register WorkManager on every launch — survives cache clear
-                    ensureTrackingRunning()
                 } else {
                     locationPermissionLauncher.launch(
                         arrayOf(
@@ -150,7 +156,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (isLocationPermissionGranted && hourlyForecastList.isEmpty()) {
+        if (isLocationPermissionGranted && hourlyForecastList.isEmpty() && !isRefreshing) {
             fetchLocationAndWeather()
         }
     }
@@ -169,11 +175,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun ensureTrackingRunning() {
+    fun ensureTrackingRunning() {
         val req = PeriodicWorkRequestBuilder<LocationLoggingWorker>(15, TimeUnit.MINUTES).build()
         WorkManager.getInstance(this).enqueueUniquePeriodicWork(
             "BackgroundLocationTracker",
-            ExistingPeriodicWorkPolicy.UPDATE,  // UPDATE replaces stale after cache clear
+            ExistingPeriodicWorkPolicy.UPDATE,
             req
         )
     }
@@ -182,7 +188,7 @@ class MainActivity : ComponentActivity() {
     private fun fetchLocationAndWeather() {
         if (isRefreshing) return
         isRefreshing = true
-        uiSubtitleStatus = "Finding coordinates..."
+        uiSubtitleStatus = "Finding your location..."
         val fusedClient = LocationServices.getFusedLocationProviderClient(this)
         fusedClient.lastLocation.addOnSuccessListener { last ->
             if (last != null) {
@@ -193,17 +199,17 @@ class MainActivity : ComponentActivity() {
                     .addOnSuccessListener { loc ->
                         if (loc != null) processLocationAndFetchWeather(loc.latitude, loc.longitude)
                         else {
-                            uiSubtitleStatus = "GPS unavailable"
+                            uiSubtitleStatus = "GPS unavailable — try moving outdoors"
                             isRefreshing = false
                         }
                     }
                     .addOnFailureListener {
-                        uiSubtitleStatus = "Location error"
+                        uiSubtitleStatus = "Location error — pull to retry"
                         isRefreshing = false
                     }
             }
         }.addOnFailureListener {
-            uiSubtitleStatus = "Location sensor failed"
+            uiSubtitleStatus = "Location sensor failed — pull to retry"
             isRefreshing = false
         }
     }
@@ -213,22 +219,33 @@ class MainActivity : ComponentActivity() {
         deviceCurrentHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         isNightModeActive = (deviceCurrentHour < 6 || deviceCurrentHour >= 19)
 
-        CoroutineScope(Dispatchers.Main).launch {
+        // Use lifecycleScope — tied to activity, auto-cancelled on destroy
+        lifecycleScope.launch {
+            // Reverse geocode
             try {
                 val geocoder = Geocoder(this@MainActivity, Locale.getDefault())
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     geocoder.getFromLocation(lat, lon, 1) { addresses ->
-                        uiLocationName = addresses.firstOrNull()?.locality ?: "My Location"
+                        val name = addresses.firstOrNull()?.locality
+                            ?: addresses.firstOrNull()?.subAdminArea
+                            ?: "My Location"
+                        uiLocationName = name
                     }
                 } else {
                     @Suppress("DEPRECATION")
-                    val addresses = withContext(Dispatchers.IO) { geocoder.getFromLocation(lat, lon, 1) }
-                    uiLocationName = addresses?.firstOrNull()?.locality ?: "My Location"
+                    val addresses = withContext(Dispatchers.IO) {
+                        geocoder.getFromLocation(lat, lon, 1)
+                    }
+                    uiLocationName = addresses?.firstOrNull()?.locality
+                        ?: addresses?.firstOrNull()?.subAdminArea
+                        ?: "My Location"
                 }
-            } catch (e: Exception) { e.printStackTrace() }
+            } catch (e: Exception) { /* keep previous name */ }
 
+            // Weather fetch
             try {
                 val response = withContext(Dispatchers.IO) { weatherApiService.getWeather(lat, lon) }
+
                 uiTemperature = "${response.currentWeather.temperature.toInt()}"
                 uiWeatherCode = response.currentWeather.weatherCode
                 uiSubtitleStatus = getWeatherConditionLabel(uiWeatherCode)
@@ -242,13 +259,14 @@ class MainActivity : ComponentActivity() {
                 dailyMaxTempsList = response.daily.dailyMaxList ?: emptyList()
 
                 val h = deviceCurrentHour
-                response.hourly.humidityList?.getOrNull(h)?.let { uiHumidity = "${it.toInt()}%" }
-                response.hourly.feelsLikeList?.getOrNull(h)?.let { uiFeelsLike = "${it.toInt()}°" }
-                response.hourly.rainProbList?.getOrNull(h)?.let { uiPrecipitationProb = "${it.toInt()}%" }
-                response.hourly.uvIndexList?.getOrNull(h)?.let { uiUVIndex = "${it.toInt()}" }
+                response.hourly.humidityList?.getOrNull(h)?.let    { uiHumidity = "${it.toInt()}%" }
+                response.hourly.feelsLikeList?.getOrNull(h)?.let   { uiFeelsLike = "${it.toInt()}°" }
+                response.hourly.rainProbList?.getOrNull(h)?.let    { uiPrecipitationProb = "${it.toInt()}%" }
+                response.hourly.uvIndexList?.getOrNull(h)?.let     { uiUVIndex = "${it.toInt()}" }
 
-                val apiFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.getDefault())
-                val displayFormat = SimpleDateFormat("h:mm a", Locale.getDefault())
+                // Use Locale.ENGLISH for ISO date strings from API
+                val apiFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.ENGLISH)
+                val displayFormat = SimpleDateFormat("h:mm a", Locale.ENGLISH)
                 response.daily.sunriseList?.firstOrNull()?.let { s ->
                     apiFormat.parse(s)?.let { uiSunriseTime = displayFormat.format(it) }
                 }
@@ -256,14 +274,17 @@ class MainActivity : ComponentActivity() {
                     apiFormat.parse(s)?.let { uiSunsetTime = displayFormat.format(it) }
                 }
 
-                uiLastUpdated = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())
+                uiLastUpdated = SimpleDateFormat("h:mm a", Locale.ENGLISH).format(Date())
 
+                // AQI — separate API call to correct host
                 try {
-                    val aqi = withContext(Dispatchers.IO) { weatherApiService.getAirQuality(lat, lon) }
+                    val aqi = withContext(Dispatchers.IO) { airQualityApiService.getAirQuality(lat, lon) }
                     aqi.hourly.aqiList?.getOrNull(h)?.let {
                         uiAirQualityText = transformAqiToText(it.toInt())
                     }
-                } catch (e: Exception) { uiAirQualityText = "Normal" }
+                } catch (e: Exception) {
+                    uiAirQualityText = "N/A"
+                }
 
             } catch (e: Exception) {
                 uiSubtitleStatus = "Network error — pull to retry"
@@ -280,20 +301,21 @@ class MainActivity : ComponentActivity() {
 }
 
 private fun transformAqiToText(aqi: Int) = when {
-    aqi <= 20  -> "Excellent"
-    aqi <= 40  -> "Good"
-    aqi <= 60  -> "Moderate"
-    aqi <= 80  -> "Poor"
-    else       -> "Hazardous"
+    aqi <= 20 -> "Excellent"
+    aqi <= 40 -> "Good"
+    aqi <= 60 -> "Moderate"
+    aqi <= 80 -> "Poor"
+    else      -> "Hazardous"
 }
 
 private fun getWeatherConditionLabel(code: Int) = when (code) {
     0           -> "Clear Sky"
     1, 2, 3     -> "Partly Cloudy"
-    45, 48      -> "Foggy Conditions"
+    45, 48      -> "Foggy"
     51, 53, 55,
     61, 63, 65  -> "Rain Showers"
-    71, 73, 75  -> "Snow Forecast"
-    95, 96, 99  -> "Thunderstorm Warnings"
-    else        -> "Mild Conditions"
+    71, 73, 75  -> "Snow"
+    80, 81, 82  -> "Heavy Rain"
+    95, 96, 99  -> "Thunderstorm"
+    else        -> "Mild"
 }

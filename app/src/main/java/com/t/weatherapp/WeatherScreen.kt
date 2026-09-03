@@ -49,7 +49,15 @@ fun WeatherScreen(
             modifier = Modifier.fillMaxSize().background(Color(0xFF1E293B)),
             contentAlignment = Alignment.Center
         ) {
-            CircularProgressIndicator(color = Color.White)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                CircularProgressIndicator(color = Color.White)
+                Spacer(modifier = Modifier.height(16.dp))
+                Text(text = statusText, color = Color.White, fontSize = 14.sp)
+                if (!isPermissionGranted) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Button(onClick = onRequestPermissions) { Text("Grant Location Permission") }
+                }
+            }
         }
     } else {
         val scrollState = rememberScrollState()

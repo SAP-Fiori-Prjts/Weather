@@ -50,6 +50,7 @@ class MainActivity : ComponentActivity() {
     private var dailyMinTempsList by mutableStateOf<List<Double>>(emptyList())
     private var dailyMaxTempsList by mutableStateOf<List<Double>>(emptyList())
     private var uiLastUpdated by mutableStateOf("")
+    private var isRefreshing by mutableStateOf(false)
 
     private var backgroundLocationRequested = false
 
@@ -65,7 +66,7 @@ class MainActivity : ComponentActivity() {
     private val backgroundLocationLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) startInvisibleTrackingLoop()
+        if (granted) ensureTrackingRunning()
     }
 
     private val locationPermissionLauncher = registerForActivityResult(
@@ -99,9 +100,14 @@ class MainActivity : ComponentActivity() {
                     isLocationPermissionGranted = true
                     fetchLocationAndWeather()
                     requestBackgroundLocationIfNeeded()
+                    // Re-register WorkManager on every launch — survives cache clear
+                    ensureTrackingRunning()
                 } else {
                     locationPermissionLauncher.launch(
-                        arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+                        arrayOf(
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION
+                        )
                     )
                 }
             }
@@ -128,9 +134,14 @@ class MainActivity : ComponentActivity() {
                 lastUpdated = uiLastUpdated,
                 isNightMode = isNightModeActive,
                 isPermissionGranted = isLocationPermissionGranted,
+                isRefreshing = isRefreshing,
+                onRefresh = { fetchLocationAndWeather() },
                 onRequestPermissions = {
                     locationPermissionLauncher.launch(
-                        arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+                        arrayOf(
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION
+                        )
                     )
                 }
             )
@@ -151,22 +162,26 @@ class MainActivity : ComponentActivity() {
             val granted = androidx.core.content.ContextCompat.checkSelfPermission(
                 this, Manifest.permission.ACCESS_BACKGROUND_LOCATION
             ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-            if (granted) startInvisibleTrackingLoop()
+            if (granted) ensureTrackingRunning()
             else backgroundLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
         } else {
-            startInvisibleTrackingLoop()
+            ensureTrackingRunning()
         }
     }
 
-    private fun startInvisibleTrackingLoop() {
+    private fun ensureTrackingRunning() {
         val req = PeriodicWorkRequestBuilder<LocationLoggingWorker>(15, TimeUnit.MINUTES).build()
         WorkManager.getInstance(this).enqueueUniquePeriodicWork(
-            "BackgroundLocationTracker", ExistingPeriodicWorkPolicy.KEEP, req
+            "BackgroundLocationTracker",
+            ExistingPeriodicWorkPolicy.UPDATE,  // UPDATE replaces stale after cache clear
+            req
         )
     }
 
     @SuppressLint("MissingPermission")
     private fun fetchLocationAndWeather() {
+        if (isRefreshing) return
+        isRefreshing = true
         uiSubtitleStatus = "Finding coordinates..."
         val fusedClient = LocationServices.getFusedLocationProviderClient(this)
         fusedClient.lastLocation.addOnSuccessListener { last ->
@@ -177,15 +192,24 @@ class MainActivity : ComponentActivity() {
                 fusedClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
                     .addOnSuccessListener { loc ->
                         if (loc != null) processLocationAndFetchWeather(loc.latitude, loc.longitude)
-                        else uiSubtitleStatus = "GPS unavailable — set mock location in emulator"
+                        else {
+                            uiSubtitleStatus = "GPS unavailable"
+                            isRefreshing = false
+                        }
                     }
-                    .addOnFailureListener { uiSubtitleStatus = "Location error" }
+                    .addOnFailureListener {
+                        uiSubtitleStatus = "Location error"
+                        isRefreshing = false
+                    }
             }
-        }.addOnFailureListener { uiSubtitleStatus = "Location sensor failed" }
+        }.addOnFailureListener {
+            uiSubtitleStatus = "Location sensor failed"
+            isRefreshing = false
+        }
     }
 
     private fun processLocationAndFetchWeather(lat: Double, lon: Double) {
-        uiSubtitleStatus = "Updating metrics..."
+        uiSubtitleStatus = "Loading weather..."
         deviceCurrentHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         isNightModeActive = (deviceCurrentHour < 6 || deviceCurrentHour >= 19)
 
@@ -211,8 +235,7 @@ class MainActivity : ComponentActivity() {
                 val dir = windDirectionLabel(response.currentWeather.winddirection)
                 uiWindSpeed = "${response.currentWeather.windSpeed} km/h $dir"
 
-                val freshHourly = response.hourly.temperatureList
-                hourlyForecastList = if (!freshHourly.isNullOrEmpty()) freshHourly.take(240) else List(240) { 20.0 }
+                hourlyForecastList = response.hourly.temperatureList.take(240)
                 hourlyWeatherCodesList = response.hourly.weathercodeList?.take(240) ?: emptyList()
                 dailyWeatherCodesList = response.daily.dailyWeatherCodes
                 dailyMinTempsList = response.daily.dailyMinList ?: emptyList()
@@ -226,18 +249,26 @@ class MainActivity : ComponentActivity() {
 
                 val apiFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.getDefault())
                 val displayFormat = SimpleDateFormat("h:mm a", Locale.getDefault())
-                response.daily.sunriseList?.firstOrNull()?.let { apiFormat.parse(it)?.let { d -> uiSunriseTime = displayFormat.format(d) } }
-                response.daily.sunsetList?.firstOrNull()?.let { apiFormat.parse(it)?.let { d -> uiSunsetTime = displayFormat.format(d) } }
+                response.daily.sunriseList?.firstOrNull()?.let { s ->
+                    apiFormat.parse(s)?.let { uiSunriseTime = displayFormat.format(it) }
+                }
+                response.daily.sunsetList?.firstOrNull()?.let { s ->
+                    apiFormat.parse(s)?.let { uiSunsetTime = displayFormat.format(it) }
+                }
 
                 uiLastUpdated = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())
 
                 try {
                     val aqi = withContext(Dispatchers.IO) { weatherApiService.getAirQuality(lat, lon) }
-                    aqi.hourly.aqiList?.getOrNull(h)?.let { uiAirQualityText = transformAqiToText(it.toInt()) }
-                } catch (e: Exception) { uiAirQualityText = "AQI Normal" }
+                    aqi.hourly.aqiList?.getOrNull(h)?.let {
+                        uiAirQualityText = transformAqiToText(it.toInt())
+                    }
+                } catch (e: Exception) { uiAirQualityText = "Normal" }
 
             } catch (e: Exception) {
-                uiSubtitleStatus = "Network error: ${e.message}"
+                uiSubtitleStatus = "Network error — pull to retry"
+            } finally {
+                isRefreshing = false
             }
         }
     }
@@ -249,19 +280,20 @@ class MainActivity : ComponentActivity() {
 }
 
 private fun transformAqiToText(aqi: Int) = when {
-    aqi <= 20 -> "Excellent"
-    aqi in 21..40 -> "Good"
-    aqi in 41..60 -> "Moderate"
-    aqi in 61..80 -> "Poor"
-    else -> "Hazardous"
+    aqi <= 20  -> "Excellent"
+    aqi <= 40  -> "Good"
+    aqi <= 60  -> "Moderate"
+    aqi <= 80  -> "Poor"
+    else       -> "Hazardous"
 }
 
 private fun getWeatherConditionLabel(code: Int) = when (code) {
-    0 -> "Clear Sky"
-    1, 2, 3 -> "Partly Cloudy"
-    45, 48 -> "Foggy Conditions"
-    51, 53, 55, 61, 63, 65 -> "Rain Showers"
-    71, 73, 75 -> "Snow Forecast"
-    95, 96, 99 -> "Thunderstorm Warnings"
-    else -> "Mild Conditions"
+    0           -> "Clear Sky"
+    1, 2, 3     -> "Partly Cloudy"
+    45, 48      -> "Foggy Conditions"
+    51, 53, 55,
+    61, 63, 65  -> "Rain Showers"
+    71, 73, 75  -> "Snow Forecast"
+    95, 96, 99  -> "Thunderstorm Warnings"
+    else        -> "Mild Conditions"
 }

@@ -2,13 +2,9 @@ package com.t.weatherapp
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.content.Context
-import android.content.Intent
 import android.location.Geocoder
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -53,6 +49,9 @@ class MainActivity : ComponentActivity() {
     private var isNightModeActive by mutableStateOf(false)
     private var dailyWeatherCodesList by mutableStateOf<List<Int>>(emptyList())
 
+    // Guard so background location dialog is only shown once per session
+    private var backgroundLocationRequested = false
+
     private val retrofit by lazy {
         Retrofit.Builder()
             .baseUrl("https://api.open-meteo.com")
@@ -87,7 +86,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Render UI first so the screen is never blank
+        // Always set UI first — nothing should render before this
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -105,34 +104,33 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val powerManager = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            if (!powerManager.isIgnoringBatteryOptimizations(packageName)) {
-                val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                    data = Uri.parse("package:$packageName")
-                }
-                startActivity(intent)
-            }
-        }
+        val hasFineLocation = androidx.core.content.ContextCompat.checkSelfPermission(
+            this, Manifest.permission.ACCESS_FINE_LOCATION
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
 
-        val hasFineLocation = androidx.core.content.ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
         if (hasFineLocation) {
             isLocationPermissionGranted = true
             fetchLocationAndWeather()
             requestBackgroundLocationIfNeeded()
         } else {
-            locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+            locationPermissionLauncher.launch(
+                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+            )
         }
     }
 
     override fun onResume() {
         super.onResume()
-        if (isLocationPermissionGranted) {
-            requestBackgroundLocationIfNeeded()
+        // If weather never loaded (e.g. returned from Settings), retry silently
+        if (isLocationPermissionGranted && hourlyForecastList.isEmpty()) {
+            fetchLocationAndWeather()
         }
     }
 
     private fun requestBackgroundLocationIfNeeded() {
+        if (backgroundLocationRequested) return
+        backgroundLocationRequested = true
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val granted = androidx.core.content.ContextCompat.checkSelfPermission(
                 this, Manifest.permission.ACCESS_BACKGROUND_LOCATION
@@ -160,29 +158,33 @@ class MainActivity : ComponentActivity() {
     private fun fetchLocationAndWeather() {
         uiSubtitleStatus = "Finding coordinates..."
         val fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
-        fusedLocationClient.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, null)
-            .addOnSuccessListener { location ->
-                if (location != null) {
-                    processLocationAndFetchWeather(location.latitude, location.longitude)
+
+        // Try lastLocation first — fastest and works reliably on emulator with mock location set
+        fusedLocationClient.lastLocation
+            .addOnSuccessListener { lastLocation ->
+                if (lastLocation != null) {
+                    processLocationAndFetchWeather(lastLocation.latitude, lastLocation.longitude)
                 } else {
-                    // Fallback to last known location (important for emulator and cold starts)
-                    fusedLocationClient.lastLocation.addOnSuccessListener { lastLocation ->
-                        if (lastLocation != null) {
-                            processLocationAndFetchWeather(lastLocation.latitude, lastLocation.longitude)
-                        } else {
-                            uiSubtitleStatus = "GPS unavailable. Set mock location in emulator settings."
+                    // lastLocation empty — ask device for a fresh fix
+                    uiSubtitleStatus = "Waiting for GPS fix..."
+                    fusedLocationClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
+                        .addOnSuccessListener { location ->
+                            if (location != null) {
+                                processLocationAndFetchWeather(location.latitude, location.longitude)
+                            } else {
+                                uiSubtitleStatus = "GPS unavailable — open emulator Extended Controls → Location and tap Set Location"
+                            }
                         }
-                    }.addOnFailureListener {
-                        uiSubtitleStatus = "Location unavailable."
-                    }
+                        .addOnFailureListener { e ->
+                            uiSubtitleStatus = "Location error: ${e.message}"
+                        }
                 }
             }
-            .addOnFailureListener {
-                uiSubtitleStatus = "Sensor Failure"
+            .addOnFailureListener { e ->
+                uiSubtitleStatus = "Location sensor failed: ${e.message}"
             }
     }
 
-    @SuppressLint("MissingPermission")
     private fun processLocationAndFetchWeather(lat: Double, lon: Double) {
         uiSubtitleStatus = "Updating metrics..."
         deviceCurrentHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
@@ -233,8 +235,7 @@ class MainActivity : ComponentActivity() {
                     val aqiResponse = withContext(Dispatchers.IO) { weatherApiService.getAirQuality(lat, lon) }
                     val aqiListLocal = aqiResponse.hourly.aqiList
                     if (!aqiListLocal.isNullOrEmpty() && aqiListLocal.size > deviceCurrentHour) {
-                        val aqiValue = aqiListLocal[deviceCurrentHour].toInt()
-                        uiAirQualityText = transformAqiToText(aqiValue)
+                        uiAirQualityText = transformAqiToText(aqiListLocal[deviceCurrentHour].toInt())
                     }
                 } catch (e: Exception) {
                     uiAirQualityText = "AQI Normal"

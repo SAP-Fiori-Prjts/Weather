@@ -13,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -49,7 +50,6 @@ class MainActivity : ComponentActivity() {
     private var isNightModeActive by mutableStateOf(false)
     private var dailyWeatherCodesList by mutableStateOf<List<Int>>(emptyList())
 
-    // Guard so background location dialog is only shown once per session
     private var backgroundLocationRequested = false
 
     private val retrofit by lazy {
@@ -64,64 +64,87 @@ class MainActivity : ComponentActivity() {
     private val backgroundLocationLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) {
-            startInvisibleTrackingLoop()
-        }
+        if (granted) startInvisibleTrackingLoop()
     }
 
     private val locationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
-        val fineLocationGranted = permissions[Manifest.permission.ACCESS_FINE_LOCATION] ?: false
-        val coarseLocationGranted = permissions[Manifest.permission.ACCESS_COARSE_LOCATION] ?: false
-        if (fineLocationGranted || coarseLocationGranted) {
+        val granted = permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true
+                || permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (granted) {
             isLocationPermissionGranted = true
             fetchLocationAndWeather()
             requestBackgroundLocationIfNeeded()
         } else {
-            uiSubtitleStatus = "Permission denied."
+            uiSubtitleStatus = "Location permission denied."
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Always set UI first — nothing should render before this
         setContent {
+            // Render the screen immediately with a fixed background — no black flash
             MaterialTheme {
-                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = Color(0xFF1E293B)
+                ) {
                     WeatherScreen(
-                        locationName = uiLocationName, temperatureText = uiTemperature, statusText = uiSubtitleStatus,
-                        hourlyForecast = hourlyForecastList, dailyWeatherCodes = dailyWeatherCodesList, currentHour = deviceCurrentHour,
-                        sunriseTime = uiSunriseTime, sunsetTime = uiSunsetTime, currentWeatherCode = uiWeatherCode,
-                        windSpeed = uiWindSpeed, humidity = uiHumidity, feelsLike = uiFeelsLike, uvIndex = uiUVIndex,
-                        rainProbability = uiPrecipitationProb, airQualityLabel = uiAirQualityText, isNightMode = isNightModeActive,
-                        isPermissionGranted = isLocationPermissionGranted, onRequestPermissions = {
-                            locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                        locationName = uiLocationName,
+                        temperatureText = uiTemperature,
+                        statusText = uiSubtitleStatus,
+                        hourlyForecast = hourlyForecastList,
+                        dailyWeatherCodes = dailyWeatherCodesList,
+                        currentHour = deviceCurrentHour,
+                        sunriseTime = uiSunriseTime,
+                        sunsetTime = uiSunsetTime,
+                        currentWeatherCode = uiWeatherCode,
+                        windSpeed = uiWindSpeed,
+                        humidity = uiHumidity,
+                        feelsLike = uiFeelsLike,
+                        uvIndex = uiUVIndex,
+                        rainProbability = uiPrecipitationProb,
+                        airQualityLabel = uiAirQualityText,
+                        isNightMode = isNightModeActive,
+                        isPermissionGranted = isLocationPermissionGranted,
+                        onRequestPermissions = {
+                            locationPermissionLauncher.launch(
+                                arrayOf(
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION
+                                )
+                            )
                         }
                     )
                 }
             }
-        }
 
-        val hasFineLocation = androidx.core.content.ContextCompat.checkSelfPermission(
-            this, Manifest.permission.ACCESS_FINE_LOCATION
-        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            // LaunchedEffect runs AFTER first frame is drawn — safe to show permission dialogs here
+            LaunchedEffect(Unit) {
+                val hasFineLocation = androidx.core.content.ContextCompat.checkSelfPermission(
+                    this@MainActivity, Manifest.permission.ACCESS_FINE_LOCATION
+                ) == android.content.pm.PackageManager.PERMISSION_GRANTED
 
-        if (hasFineLocation) {
-            isLocationPermissionGranted = true
-            fetchLocationAndWeather()
-            requestBackgroundLocationIfNeeded()
-        } else {
-            locationPermissionLauncher.launch(
-                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-            )
+                if (hasFineLocation) {
+                    isLocationPermissionGranted = true
+                    fetchLocationAndWeather()
+                    requestBackgroundLocationIfNeeded()
+                } else {
+                    locationPermissionLauncher.launch(
+                        arrayOf(
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION
+                        )
+                    )
+                }
+            }
         }
     }
 
     override fun onResume() {
         super.onResume()
-        // If weather never loaded (e.g. returned from Settings), retry silently
         if (isLocationPermissionGranted && hourlyForecastList.isEmpty()) {
             fetchLocationAndWeather()
         }
@@ -159,20 +182,18 @@ class MainActivity : ComponentActivity() {
         uiSubtitleStatus = "Finding coordinates..."
         val fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
 
-        // Try lastLocation first — fastest and works reliably on emulator with mock location set
         fusedLocationClient.lastLocation
             .addOnSuccessListener { lastLocation ->
                 if (lastLocation != null) {
                     processLocationAndFetchWeather(lastLocation.latitude, lastLocation.longitude)
                 } else {
-                    // lastLocation empty — ask device for a fresh fix
                     uiSubtitleStatus = "Waiting for GPS fix..."
                     fusedLocationClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null)
                         .addOnSuccessListener { location ->
                             if (location != null) {
                                 processLocationAndFetchWeather(location.latitude, location.longitude)
                             } else {
-                                uiSubtitleStatus = "GPS unavailable — open emulator Extended Controls → Location and tap Set Location"
+                                uiSubtitleStatus = "GPS unavailable — set mock location in emulator Extended Controls → Location"
                             }
                         }
                         .addOnFailureListener { e ->
@@ -195,14 +216,20 @@ class MainActivity : ComponentActivity() {
                 val geocoder = Geocoder(this@MainActivity, Locale.getDefault())
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     geocoder.getFromLocation(lat, lon, 1) { addresses ->
-                        if (addresses.isNotEmpty()) { uiLocationName = addresses.first().locality ?: "My Location" }
+                        if (addresses.isNotEmpty()) {
+                            uiLocationName = addresses.first().locality ?: "My Location"
+                        }
                     }
                 } else {
                     @Suppress("DEPRECATION")
                     val addresses = withContext(Dispatchers.IO) { geocoder.getFromLocation(lat, lon, 1) }
-                    if (!addresses.isNullOrEmpty()) { uiLocationName = addresses.first().locality ?: "My Location" }
+                    if (!addresses.isNullOrEmpty()) {
+                        uiLocationName = addresses.first().locality ?: "My Location"
+                    }
                 }
-            } catch (e: Exception) { e.printStackTrace() }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
 
             try {
                 val response = withContext(Dispatchers.IO) { weatherApiService.getWeather(lat, lon) }
@@ -215,33 +242,32 @@ class MainActivity : ComponentActivity() {
                 hourlyForecastList = if (!freshHourlyList.isNullOrEmpty()) freshHourlyList.take(168) else List(168) { 20.0 }
                 dailyWeatherCodesList = response.daily.dailyWeatherCodes
 
-                if (!response.hourly.humidityList.isNullOrEmpty() && response.hourly.humidityList!!.size > deviceCurrentHour) { uiHumidity = "${response.hourly.humidityList!![deviceCurrentHour]}%" }
-                if (!response.hourly.feelsLikeList.isNullOrEmpty() && response.hourly.feelsLikeList!!.size > deviceCurrentHour) { uiFeelsLike = "${response.hourly.feelsLikeList!![deviceCurrentHour].toInt()}°" }
-                if (!response.hourly.rainProbList.isNullOrEmpty() && response.hourly.rainProbList!!.size > deviceCurrentHour) { uiPrecipitationProb = "${response.hourly.rainProbList!![deviceCurrentHour]}%" }
-                if (!response.hourly.uvIndexList.isNullOrEmpty() && response.hourly.uvIndexList!!.size > deviceCurrentHour) { uiUVIndex = "${response.hourly.uvIndexList!![deviceCurrentHour].toInt()}" }
+                val h = deviceCurrentHour
+                if (!response.hourly.humidityList.isNullOrEmpty() && response.hourly.humidityList!!.size > h) { uiHumidity = "${response.hourly.humidityList!![h]}%" }
+                if (!response.hourly.feelsLikeList.isNullOrEmpty() && response.hourly.feelsLikeList!!.size > h) { uiFeelsLike = "${response.hourly.feelsLikeList!![h].toInt()}°" }
+                if (!response.hourly.rainProbList.isNullOrEmpty() && response.hourly.rainProbList!!.size > h) { uiPrecipitationProb = "${response.hourly.rainProbList!![h]}%" }
+                if (!response.hourly.uvIndexList.isNullOrEmpty() && response.hourly.uvIndexList!!.size > h) { uiUVIndex = "${response.hourly.uvIndexList!![h].toInt()}" }
 
-                val apiResponseFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.getDefault())
-                val targetDisplayFormat = SimpleDateFormat("h:mm a", Locale.getDefault())
-                if (!response.daily.sunriseList.isNullOrEmpty()) {
-                    val parsedDate = apiResponseFormat.parse(response.daily.sunriseList!!.first())
-                    if (parsedDate != null) uiSunriseTime = targetDisplayFormat.format(parsedDate)
+                val apiFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.getDefault())
+                val displayFormat = SimpleDateFormat("h:mm a", Locale.getDefault())
+                response.daily.sunriseList?.firstOrNull()?.let { s ->
+                    apiFormat.parse(s)?.let { uiSunriseTime = displayFormat.format(it) }
                 }
-                if (!response.daily.sunsetList.isNullOrEmpty()) {
-                    val parsedDate = apiResponseFormat.parse(response.daily.sunsetList!!.first())
-                    if (parsedDate != null) uiSunsetTime = targetDisplayFormat.format(parsedDate)
+                response.daily.sunsetList?.firstOrNull()?.let { s ->
+                    apiFormat.parse(s)?.let { uiSunsetTime = displayFormat.format(it) }
                 }
 
                 try {
                     val aqiResponse = withContext(Dispatchers.IO) { weatherApiService.getAirQuality(lat, lon) }
-                    val aqiListLocal = aqiResponse.hourly.aqiList
-                    if (!aqiListLocal.isNullOrEmpty() && aqiListLocal.size > deviceCurrentHour) {
-                        uiAirQualityText = transformAqiToText(aqiListLocal[deviceCurrentHour].toInt())
+                    val aqiList = aqiResponse.hourly.aqiList
+                    if (!aqiList.isNullOrEmpty() && aqiList.size > h) {
+                        uiAirQualityText = transformAqiToText(aqiList[h].toInt())
                     }
                 } catch (e: Exception) {
                     uiAirQualityText = "AQI Normal"
                 }
             } catch (e: Exception) {
-                uiSubtitleStatus = "Sync Error: ${e.message}"
+                uiSubtitleStatus = "Network error: ${e.message}"
             }
         }
     }

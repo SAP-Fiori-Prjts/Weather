@@ -23,6 +23,7 @@ import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
@@ -32,6 +33,7 @@ class MainActivity : ComponentActivity() {
     private var uiSubtitleStatus by mutableStateOf("Locating device...")
     private var isLocationPermissionGranted by mutableStateOf(false)
     private var hourlyForecastList by mutableStateOf<List<Double>>(emptyList())
+    private var hourlyWeatherCodesList by mutableStateOf<List<Int>>(emptyList())
     private var uiLocationName by mutableStateOf("My Location")
     private var deviceCurrentHour by mutableStateOf(0)
     private var uiSunriseTime by mutableStateOf("--:-- AM")
@@ -39,12 +41,15 @@ class MainActivity : ComponentActivity() {
     private var uiWeatherCode by mutableStateOf(0)
     private var uiWindSpeed by mutableStateOf("-- km/h")
     private var uiHumidity by mutableStateOf("--%")
-    private var uiFeelsLike by mutableStateOf("--")
+    private var uiFeelsLike by mutableStateOf("--°")
     private var uiUVIndex by mutableStateOf("--")
     private var uiPrecipitationProb by mutableStateOf("--%")
     private var uiAirQualityText by mutableStateOf("Loading...")
     private var isNightModeActive by mutableStateOf(false)
     private var dailyWeatherCodesList by mutableStateOf<List<Int>>(emptyList())
+    private var dailyMinTempsList by mutableStateOf<List<Double>>(emptyList())
+    private var dailyMaxTempsList by mutableStateOf<List<Double>>(emptyList())
+    private var uiLastUpdated by mutableStateOf("")
 
     private var backgroundLocationRequested = false
 
@@ -106,7 +111,10 @@ class MainActivity : ComponentActivity() {
                 temperatureText = uiTemperature,
                 statusText = uiSubtitleStatus,
                 hourlyForecast = hourlyForecastList,
+                hourlyWeatherCodes = hourlyWeatherCodesList,
                 dailyWeatherCodes = dailyWeatherCodesList,
+                dailyMinTemps = dailyMinTempsList,
+                dailyMaxTemps = dailyMaxTempsList,
                 currentHour = deviceCurrentHour,
                 sunriseTime = uiSunriseTime,
                 sunsetTime = uiSunsetTime,
@@ -117,6 +125,7 @@ class MainActivity : ComponentActivity() {
                 uvIndex = uiUVIndex,
                 rainProbability = uiPrecipitationProb,
                 airQualityLabel = uiAirQualityText,
+                lastUpdated = uiLastUpdated,
                 isNightMode = isNightModeActive,
                 isPermissionGranted = isLocationPermissionGranted,
                 onRequestPermissions = {
@@ -199,22 +208,28 @@ class MainActivity : ComponentActivity() {
                 uiTemperature = "${response.currentWeather.temperature.toInt()}"
                 uiWeatherCode = response.currentWeather.weatherCode
                 uiSubtitleStatus = getWeatherConditionLabel(uiWeatherCode)
-                uiWindSpeed = "${response.currentWeather.windSpeed} km/h"
+                val dir = windDirectionLabel(response.currentWeather.winddirection)
+                uiWindSpeed = "${response.currentWeather.windSpeed} km/h $dir"
 
                 val freshHourly = response.hourly.temperatureList
                 hourlyForecastList = if (!freshHourly.isNullOrEmpty()) freshHourly.take(240) else List(240) { 20.0 }
+                hourlyWeatherCodesList = response.hourly.weathercodeList?.take(240) ?: emptyList()
                 dailyWeatherCodesList = response.daily.dailyWeatherCodes
+                dailyMinTempsList = response.daily.dailyMinList ?: emptyList()
+                dailyMaxTempsList = response.daily.dailyMaxList ?: emptyList()
 
                 val h = deviceCurrentHour
-                response.hourly.humidityList?.getOrNull(h)?.let { uiHumidity = "$it%" }
+                response.hourly.humidityList?.getOrNull(h)?.let { uiHumidity = "${it.toInt()}%" }
                 response.hourly.feelsLikeList?.getOrNull(h)?.let { uiFeelsLike = "${it.toInt()}°" }
-                response.hourly.rainProbList?.getOrNull(h)?.let { uiPrecipitationProb = "$it%" }
+                response.hourly.rainProbList?.getOrNull(h)?.let { uiPrecipitationProb = "${it.toInt()}%" }
                 response.hourly.uvIndexList?.getOrNull(h)?.let { uiUVIndex = "${it.toInt()}" }
 
                 val apiFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.getDefault())
                 val displayFormat = SimpleDateFormat("h:mm a", Locale.getDefault())
                 response.daily.sunriseList?.firstOrNull()?.let { apiFormat.parse(it)?.let { d -> uiSunriseTime = displayFormat.format(d) } }
                 response.daily.sunsetList?.firstOrNull()?.let { apiFormat.parse(it)?.let { d -> uiSunsetTime = displayFormat.format(d) } }
+
+                uiLastUpdated = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())
 
                 try {
                     val aqi = withContext(Dispatchers.IO) { weatherApiService.getAirQuality(lat, lon) }
@@ -225,6 +240,11 @@ class MainActivity : ComponentActivity() {
                 uiSubtitleStatus = "Network error: ${e.message}"
             }
         }
+    }
+
+    private fun windDirectionLabel(degrees: Int): String {
+        val dirs = arrayOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+        return dirs[((degrees + 22.5) / 45).toInt() % 8]
     }
 }
 

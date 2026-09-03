@@ -1,52 +1,200 @@
-# Weather
-Weather App - Location Tracking 
+# Weather App — Android Location Tracker
 
-# 
-# Need to get it from local computer to git
+A native Android weather app built with **Kotlin + Jetpack Compose** that displays real-time weather data for your current location and silently logs GPS coordinates to Google Sheets every 15 minutes in the background.
 
+---
 
----------------------------- PROCESS ENDED (18365) for package com.t.weatherapp ----------------------------
-2026-09-03 21:00:38.591   685-820   InputDispatcher         system_server                        E  channel '2449e18 com.t.weatherapp/com.t.weatherapp.MainActivity' ~ Channel is unrecoverably broken and will be disposed!
----------------------------- PROCESS STARTED (18448) for package com.t.weatherapp ----------------------------
-2026-09-03 21:00:39.677 18448-18448 nativeloader            com.t.weatherapp                     D  Load libframework-connectivity-tiramisu-jni.so using APEX ns com_android_tethering for caller /apex/com.android.tethering/javalib/framework-connectivity-t.jar: ok
-2026-09-03 21:00:39.801 18448-18448 nativeloader            com.t.weatherapp                     D  Load /data/user/0/com.t.weatherapp/code_cache/startup_agents/b0fe613d-agent.so using system ns (caller=<unknown>): ok
-2026-09-03 21:00:39.812 18448-18448 om.t.weatherapp         com.t.weatherapp                     W  hiddenapi: DexFile /data/data/com.t.weatherapp/code_cache/.studio/instruments-4d0b62be.jar is in boot class path but is not in a known location
-2026-09-03 21:00:39.796 18448-18448 re-initialized>         com.t.weatherapp                     W  type=1400 audit(0.0:4422): avc:  granted  { execute } for  path="/data/data/com.t.weatherapp/code_cache/startup_agents/b0fe613d-agent.so" dev="dm-6" ino=582024 scontext=u:r:untrusted_app:s0:c230,c256,c512,c768 tcontext=u:object_r:app_data_file:s0:c230,c256,c512,c768 tclass=file app=com.t.weatherapp
-2026-09-03 21:00:40.160 18448-18448 om.t.weatherapp         com.t.weatherapp                     W  Redefining intrinsic method java.lang.Thread java.lang.Thread.currentThread(). This may cause the unexpected use of the original definition of java.lang.Thread java.lang.Thread.currentThread()in methods that have already been compiled.
-2026-09-03 21:00:40.160 18448-18448 om.t.weatherapp         com.t.weatherapp                     W  Redefining intrinsic method boolean java.lang.Thread.interrupted(). This may cause the unexpected use of the original definition of boolean java.lang.Thread.interrupted()in methods that have already been compiled.
-2026-09-03 21:00:40.198 18448-18448 CompatChangeReporter    com.t.weatherapp                     D  Compat change id reported: 333566037; UID 10230; state: ENABLED
-2026-09-03 21:00:40.210 18448-18448 ApplicationLoaders      com.t.weatherapp                     D  Returning zygote-cached class loader: /system_ext/framework/androidx.window.extensions.jar
-2026-09-03 21:00:40.210 18448-18448 ApplicationLoaders      com.t.weatherapp                     D  Returning zygote-cached class loader: /system_ext/framework/androidx.window.sidecar.jar
-2026-09-03 21:00:40.630 18448-18448 nativeloader            com.t.weatherapp                     D  Configuring clns-9 for other apk /data/app/~~vKkph7hW1nPPYivEMvAb6A==/com.t.weatherapp-f56KRR7r6AZCSGfw9GbphA==/base.apk. target_sdk_version=37, uses_libraries=, library_path=/data/app/~~vKkph7hW1nPPYivEMvAb6A==/com.t.weatherapp-f56KRR7r6AZCSGfw9GbphA==/lib/x86_64:/data/app/~~vKkph7hW1nPPYivEMvAb6A==/com.t.weatherapp-f56KRR7r6AZCSGfw9GbphA==/base.apk!/lib/x86_64, permitted_path=/data:/mnt/expand:/data/user/0/com.t.weatherapp
-2026-09-03 21:00:40.650 18448-18448 ActivityThread          com.t.weatherapp                     D  Set OS env TMPDIR to /data/user/0/com.t.weatherapp/cache
-2026-09-03 21:00:40.657 18448-18448 GraphicsEnvironment     com.t.weatherapp                     V  Currently set values for:
-2026-09-03 21:00:40.657 18448-18448 GraphicsEnvironment     com.t.weatherapp                     V    angle_gl_driver_selection_pkgs=[]
-2026-09-03 21:00:40.657 18448-18448 GraphicsEnvironment     com.t.weatherapp                     V    angle_gl_driver_selection_values=[]
-2026-09-03 21:00:40.657 18448-18448 GraphicsEnvironment     com.t.weatherapp                     V  com.t.weatherapp is not listed in per-application setting
-2026-09-03 21:00:40.658 18448-18448 GraphicsEnvironment     com.t.weatherapp                     V  No special selections for ANGLE, returning default driver choice
-2026-09-03 21:00:40.660 18448-18448 GraphicsEnvironment     com.t.weatherapp                     V  Neither updatable production driver nor prerelease driver is supported.
-2026-09-03 21:00:40.670 18448-18448 CompatChangeReporter    com.t.weatherapp                     D  Compat change id reported: 407952621; UID 10230; state: ENABLED
-2026-09-03 21:00:40.673 18448-18448 CompatChangeReporter    com.t.weatherapp                     D  Compat change id reported: 419020719; UID 10230; state: ENABLED
-2026-09-03 21:00:40.704 18448-18448 WM-WrkMgrInitializer    com.t.weatherapp                     D  Initializing WorkManager with default configuration.
-2026-09-03 21:00:40.746 18448-18448 WM-PackageManagerHelper com.t.weatherapp                     D  Skipping component enablement for androidx.work.impl.background.systemjob.SystemJobService
-2026-09-03 21:00:40.746 18448-18448 WM-Schedulers           com.t.weatherapp                     D  Created SystemJobScheduler and enabled SystemJobService
-2026-09-03 21:00:40.754 18448-18448 CompatChangeReporter    com.t.weatherapp                     D  Compat change id reported: 418924588; UID 10230; state: ENABLED
-2026-09-03 21:00:40.782 18448-18464 DisplayManager          com.t.weatherapp                     I  Choreographer implicitly registered for the refresh rate.
-2026-09-03 21:00:40.906 18448-18464 GFXSTREAM               com.t.weatherapp                     I  [eglDisplay.cpp(297)] Opening libGLESv1_CM_emulation.so
-2026-09-03 21:00:40.909 18448-18464 GFXSTREAM               com.t.weatherapp                     I  [eglDisplay.cpp(297)] Opening libGLESv2_emulation.so
-2026-09-03 21:00:40.918 18448-18464 libc                    com.t.weatherapp                     W  Access denied finding property "vendor.mesa.virtgpu.kumquat"
-2026-09-03 21:00:40.933 18448-18464 HWUI                    com.t.weatherapp                     W  Failed to choose config with EGL_SWAP_BEHAVIOR_PRESERVED, retrying without...
-2026-09-03 21:00:40.933 18448-18448 HWUI                    com.t.weatherapp                     W  Unknown dataspace 0
-2026-09-03 21:00:40.934 18448-18464 HWUI                    com.t.weatherapp                     W  Failed to initialize 101010-2 format, error = EGL_SUCCESS
-2026-09-03 21:00:40.982 18448-18470 libc                    com.t.weatherapp                     W  Access denied finding property "vendor.mesa.virtgpu.kumquat"
-2026-09-03 21:00:41.013 18448-18448 WindowOnBackDispatcher  com.t.weatherapp                     D  setTopOnBackInvokedCallback (unwrapped): android.app.Activity$$ExternalSyntheticLambda0@48e824
-2026-09-03 21:00:41.015 18448-18471 CompatChangeReporter    com.t.weatherapp                     D  Compat change id reported: 458413887; UID 10230; state: ENABLED
-2026-09-03 21:00:41.027 18448-18471 WindowOnBackDispatcher  com.t.weatherapp                     D  setOnBackInvokedCallbackInfo: android.app.Activity$$ExternalSyntheticLambda0@48e824
-2026-09-03 21:00:41.287 18448-18448 om.t.weatherapp         com.t.weatherapp                     I  hiddenapi: Accessing hidden method Landroid/os/SystemProperties;->addChangeCallback(Ljava/lang/Runnable;)V (runtime_flags=0, domain=platform, api=unsupported) from Landroidx/compose/ui/platform/AndroidComposeView$Companion; (domain=app, TargetSdkVersion=37) using reflection: allowed
-2026-09-03 21:00:41.387 18448-18448 VRI[MainActivity]       com.t.weatherapp                     D  WindowInsets changed: 1080x2424 statusBars:[0,142,0,0] navigationBars:[0,0,0,63] mandatorySystemGestures:[0,174,0,84] 
-2026-09-03 21:00:41.409 18448-18448 HWUI                    com.t.weatherapp                     I  Using FreeType backend (prop=Auto)
-2026-09-03 21:00:41.459 18448-18448 Surface                 com.t.weatherapp                     I  Creating surface for consumer unnamed-18448-0 with slotExpansion=1 for 64 slots
-2026-09-03 21:00:41.463 18448-18448 Surface                 com.t.weatherapp                     I  Creating surface for consumer VRI[MainActivity]#0(BLAST Consumer)0 with slotExpansion=1 for 64 slots
-2026-09-03 21:00:41.669 18448-18448 om.t.weatherapp         com.t.weatherapp                     W  Verification of com.google.android.gms.common.internal.RootTelemetryConfigManager com.google.android.gms.common.internal.RootTelemetryConfigManager.getInstance() took 18446744073.709s (0.00 bytecodes/s) (0B arena alloc)
-2026-09-03 21:00:41.679 18448-18448 Choreographer           com.t.weatherapp                     I  Skipped 33 frames!  The application may be doing too much work on its main thread.
-2026-09-03 21:00:42.410 18448-18453 om.t.weatherapp         com.t.weatherapp                     I  Compiler allocated 5559KB to compile void android.view.ViewRootImpl.performTraversals(long)
+## Features
+
+### Weather Display
+- **Current conditions** — temperature, weather condition, wind speed + compass direction, humidity, feels like, UV index, rain probability, air quality (AQI)
+- **Hourly forecast** — next 24 hours with weather icon and temperature; current hour highlighted as "Now"
+- **10-day forecast** — daily min/max temperatures with proportional gradient bar and weather icons
+- **Sunrise & sunset times** for the current day
+- **Dynamic background** — gradient shifts between clear-blue (day), deep-navy (night), and slate-grey (cloudy/rain)
+- **Pull-to-refresh** — swipe down to force a fresh weather fetch
+- **Last updated** timestamp shown below the condition label
+
+### Background GPS Logging
+- Logs GPS coordinates silently to **Google Sheets** every **15 minutes** via Google Apps Script
+- Logging continues when the app is closed or the screen is off
+- Automatically restarts after a **phone reboot** (BootReceiver)
+- Re-registers WorkManager on every app launch — **survives cache clear**
+- Each log entry includes: `latitude`, `longitude`, `accuracy (metres)`, `timestamp`, `device ID`
+
+---
+
+## Tech Stack
+
+| Layer | Technology |
+|---|---|
+| Language | Kotlin |
+| UI | Jetpack Compose + Material3 |
+| Architecture | Single-Activity, state hoisting |
+| Background tasks | WorkManager (PeriodicWorkRequest, 15 min) |
+| Location | FusedLocationProviderClient (Google Play Services) |
+| Weather API | [Open-Meteo](https://open-meteo.com/) — free, no API key |
+| Networking | Retrofit 2 + Gson + OkHttp3 |
+| GPS logging backend | Google Apps Script → Google Sheets |
+| Reverse geocoding | Android Geocoder |
+| Min SDK | 27 (Android 8.1) |
+| Target SDK | 37 (Android 15) |
+| Build | AGP 9.3.1, Kotlin 2.2.10, Compose BOM 2026.02.01 |
+
+---
+
+## Project Structure
+
+```
+app/src/main/
+├── java/com/t/weatherapp/
+│   ├── MainActivity.kt           # Entry point, state management, weather fetch
+│   ├── WeatherScreen.kt          # Full Compose UI
+│   ├── WeatherApiService.kt      # Retrofit interface + data models
+│   ├── LocationLoggingWorker.kt  # WorkManager worker — background GPS → Sheets
+│   └── BootReceiver.kt           # BroadcastReceiver — restarts logging after reboot
+└── AndroidManifest.xml
+```
+
+---
+
+## Weather API
+
+Uses [Open-Meteo](https://open-meteo.com/) — completely free, no account or API key needed.
+
+**Endpoint used:**
+```
+GET https://api.open-meteo.com/v1/forecast
+  ?current_weather=true
+  &hourly=temperature_2m,relative_humidity_2m,apparent_temperature,
+          precipitation_probability,uv_index,weathercode
+  &daily=weather_code,sunrise,sunset,temperature_2m_max,temperature_2m_min
+  &timezone=auto
+  &forecast_days=10
+  &latitude={lat}&longitude={lon}
+
+GET https://air-quality-api.open-meteo.com/v1/air-quality
+  ?hourly=european_aqi
+  &timezone=auto
+  &latitude={lat}&longitude={lon}
+```
+
+---
+
+## Google Sheets Logging Setup
+
+The app posts JSON to a **Google Apps Script** web app URL which appends a row to a Google Sheet.
+
+**Payload sent (JSON POST):**
+```json
+{
+  "latitude": 12.9716,
+  "longitude": 77.5946,
+  "accuracy_meters": 12.5,
+  "timestamp": "2026-09-03 14:30:00",
+  "device_id": "Samsung Galaxy S21 (ID: A3F2BC91)"
+}
+```
+
+**Google Apps Script (deploy as web app):**
+```javascript
+function doPost(e) {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+  var data = JSON.parse(e.postData.contents);
+  sheet.appendRow([
+    data.timestamp,
+    data.latitude,
+    data.longitude,
+    data.accuracy_meters,
+    data.device_id
+  ]);
+  return ContentService.createTextOutput("OK");
+}
+```
+
+**Script URL** is hardcoded in `LocationLoggingWorker.kt`:
+```
+https://script.google.com/macros/s/AKfycbwRg35ecxkZIu9auwejtXjBzLXwLV156ADlEF3XtyfIj5TyAVNtmAglPfwWdLbBHhL-/exec
+```
+
+---
+
+## Permissions
+
+| Permission | Why |
+|---|---|
+| `ACCESS_FINE_LOCATION` | GPS coordinates for weather + logging |
+| `ACCESS_COARSE_LOCATION` | Fallback if fine location unavailable |
+| `ACCESS_BACKGROUND_LOCATION` | Log GPS when app is not on screen (Android 10+) |
+| `RECEIVE_BOOT_COMPLETED` | Re-register WorkManager after phone restart |
+| `INTERNET` | Weather API + Google Sheets upload |
+| `FOREGROUND_SERVICE` | Required for WorkManager on newer Android |
+| `FOREGROUND_SERVICE_LOCATION` | Required for location in foreground service |
+| `WAKE_LOCK` | Keep WorkManager alive during background execution |
+
+> **Note:** On Android 10+, `ACCESS_BACKGROUND_LOCATION` must be granted separately. The app will prompt the user after granting the standard location permission.
+
+---
+
+## Background Logging Behaviour
+
+| Scenario | Behaviour |
+|---|---|
+| App open | Logs every 15 min ✅ |
+| App closed (screen off) | Logs every 15 min ✅ |
+| Cache cleared | Re-registers on next app open ✅ |
+| Phone restarted | BootReceiver re-registers WorkManager automatically ✅ |
+| Fresh install, never opened | Cannot log — Android OS restriction. Must open app once to register WorkManager. |
+
+---
+
+## Emulator Setup (Important)
+
+The app **will show a black screen** on the default emulator GPU setting. Fix:
+
+1. Open **AVD Manager** in Android Studio
+2. Edit the virtual device → **Show Advanced Settings**
+3. Set **Graphics** to `Software - SWIFTSHADER`
+4. **Cold Boot** the emulator
+
+This is an emulator-only issue. Physical devices are not affected.
+
+---
+
+## Build & Run
+
+```bash
+# Clone
+git clone https://github.com/SAP-Fiori-Prjts/Weather.git
+cd Weather
+
+# Open in Android Studio and sync Gradle
+# Run on emulator (use Software - SWIFTSHADER) or physical device
+
+# Or build APK from terminal
+./gradlew assembleDebug
+```
+
+**Requirements:**
+- Android Studio Meerkat or newer
+- JDK 11+
+- Android emulator API 27+ or physical device Android 8.1+
+
+---
+
+## Known Limitations
+
+- **Defect 2 (by design):** The app cannot log GPS in the background before the user opens it for the first time. This is an Android OS security restriction — WorkManager cannot be registered without at least one app launch.
+- On very aggressive battery-saving ROMs (Xiaomi MIUI, OnePlus OxygenOS), the OS may kill WorkManager tasks. Users need to whitelist the app in battery settings.
+
+---
+
+## Commit History Highlights
+
+| Commit | Change |
+|---|---|
+| `919f9b3` | Fix all 6 defects: BootReceiver, cache-clear survival, pull-to-refresh, location name alignment |
+| `647440c` | UI/UX overhaul: gradient background, real daily min/max, UV/AQI risk colours, wind direction |
+| `14875c4` | Extend forecast to 10 days |
+| `96f3c90` | Redesign WeatherScreen with full weather detail layout |
+| `dd10fac` | Restore full working code after black screen investigation |

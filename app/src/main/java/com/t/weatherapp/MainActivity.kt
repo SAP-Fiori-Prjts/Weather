@@ -67,6 +67,7 @@ class MainActivity : ComponentActivity() {
     private var lastFetchTimestamp       by mutableStateOf(0L)
 
     private var backgroundLocationRequested = false
+    private var trackingEnsured = false
 
     // ── Network / API ─────────────────────────────────────────────────────────
     private val weatherRetrofit by lazy {
@@ -183,7 +184,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        // Re-check permission in case user just came back from Settings
+        // Re-check foreground location — user may have just come back from Settings
         val nowGranted = androidx.core.content.ContextCompat.checkSelfPermission(
             this, Manifest.permission.ACCESS_FINE_LOCATION
         ) == android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -194,6 +195,18 @@ class MainActivity : ComponentActivity() {
             requestBackgroundLocationIfNeeded()
             return
         }
+
+        // Detect background location granted via Settings (Android 11+ forces this path)
+        if (isLocationPermissionGranted && !trackingEnsured && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val bgGranted = androidx.core.content.ContextCompat.checkSelfPermission(
+                this, Manifest.permission.ACCESS_BACKGROUND_LOCATION
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (bgGranted) {
+                trackingEnsured = true
+                ensureTrackingRunning()
+            }
+        }
+
         // Auto-refresh if data is stale (>30 min) or missing
         val thirtyMin = 30 * 60 * 1000L
         val isStale = lastFetchTimestamp > 0 && (System.currentTimeMillis() - lastFetchTimestamp) > thirtyMin
@@ -218,6 +231,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun ensureTrackingRunning() {
+        trackingEnsured = true
         val wm = WorkManager.getInstance(this)
 
         // Log one entry immediately when the app opens

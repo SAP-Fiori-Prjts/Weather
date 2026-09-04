@@ -16,10 +16,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
 import androidx.lifecycle.lifecycleScope
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.PeriodicWorkRequestBuilder
-import androidx.work.WorkManager
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import kotlinx.coroutines.Dispatchers
@@ -32,7 +28,6 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
-import java.util.concurrent.TimeUnit
 
 class MainActivity : ComponentActivity() {
 
@@ -292,26 +287,9 @@ class MainActivity : ComponentActivity() {
 
     private fun ensureTrackingRunning() {
         trackingEnsured = true
-        val wm = WorkManager.getInstance(this)
-
-        // Log one entry immediately when the app opens
-        wm.enqueue(OneTimeWorkRequestBuilder<LocationLoggingWorker>().build())
-
-        // Calculate delay to the next 15-min clock boundary (:00, :15, :30, :45)
-        val now = Calendar.getInstance()
-        val minuteOfHour = now.get(Calendar.MINUTE)
-        val secondOfMinute = now.get(Calendar.SECOND)
-        val minutesToNext = 15 - (minuteOfHour % 15)
-        val delaySeconds = (minutesToNext * 60 - secondOfMinute).toLong().coerceAtLeast(1)
-
-        val periodicReq = PeriodicWorkRequestBuilder<LocationLoggingWorker>(15, TimeUnit.MINUTES)
-            .setInitialDelay(delaySeconds, TimeUnit.SECONDS)
-            .build()
-        wm.enqueueUniquePeriodicWork(
-            "BackgroundLocationTracker",
-            ExistingPeriodicWorkPolicy.UPDATE,
-            periodicReq
-        )
+        // runNow logs one entry immediately (deduplicated via KEEP), then
+        // scheduleNext() inside the worker chains every subsequent :00/:15/:30/:45 run.
+        LocationLoggingWorker.runNow(this)
     }
 
     private fun openAppSettings() {

@@ -1,11 +1,14 @@
 package com.t.weatherapp
 
 import android.annotation.SuppressLint
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.provider.Settings
-import androidx.work.CoroutineWorker
-import androidx.work.WorkerParameters
+import androidx.core.app.NotificationCompat
+import androidx.work.*
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.Tasks
@@ -15,8 +18,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import java.util.*
 import java.util.concurrent.TimeUnit
 
 class LocationLoggingWorker(
@@ -24,8 +26,39 @@ class LocationLoggingWorker(
     workerParams: WorkerParameters
 ) : CoroutineWorker(context, workerParams) {
 
-    private val googleScriptUrl =
-        "https://script.google.com/macros/s/AKfycbwRg35ecxkZIu9auwejtXjBzLXwLV156ADlEF3XtyfIj5TyAVNtmAglPfwWdLbBHhL-/exec"
+    companion object {
+        const val CHANNEL_ID    = "location_logging"
+        const val NOTIFICATION_ID = 1001
+        // Unique name used for ALL one-shot enqueues — guarantees only one job queued at a time
+        const val WORK_NAME     = "LocationLogOnce"
+
+        /** Enqueue one log now (deduplicated), then schedule the next clock-boundary run. */
+        fun scheduleNext(context: Context) {
+            val wm  = WorkManager.getInstance(context)
+            val now = Calendar.getInstance()
+            val min = now.get(Calendar.MINUTE)
+            val sec = now.get(Calendar.SECOND)
+            // Seconds until the next :00 / :15 / :30 / :45 boundary
+            val toNext = ((15 - (min % 15)) * 60 - sec).toLong().coerceAtLeast(1)
+
+            val req = OneTimeWorkRequestBuilder<LocationLoggingWorker>()
+                .setInitialDelay(toNext, TimeUnit.SECONDS)
+                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                .build()
+            // REPLACE: if a pending next-run exists, replace it with the fresh timing
+            wm.enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.REPLACE, req)
+        }
+
+        /** Run one log immediately (deduplicated), then chain the next boundary run. */
+        fun runNow(context: Context) {
+            val wm  = WorkManager.getInstance(context)
+            val req = OneTimeWorkRequestBuilder<LocationLoggingWorker>()
+                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                .build()
+            // KEEP: don't interrupt a job already in flight
+            wm.enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.KEEP, req)
+        }
+    }
 
     // followRedirects=false: Google Apps Script returns 302; OkHttp would silently convert
     // the POST to GET (dropping the body). We handle the redirect manually, re-POSTing.
@@ -36,8 +69,30 @@ class LocationLoggingWorker(
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
 
+    override suspend fun getForegroundInfo(): ForegroundInfo {
+        createNotificationChannel()
+        val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
+            .setContentTitle("Weather App")
+            .setContentText("Logging location…")
+            .setSmallIcon(android.R.drawable.ic_menu_mylocation)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setSilent(true)
+            .build()
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ForegroundInfo(
+                NOTIFICATION_ID, notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            )
+        } else {
+            ForegroundInfo(NOTIFICATION_ID, notification)
+        }
+    }
+
     @SuppressLint("MissingPermission")
     override suspend fun doWork(): Result {
+        // Run as expedited foreground so the OS doesn't kill us when screen is off
+        setForeground(getForegroundInfo())
+
         return try {
             val location = getBestLocation() ?: return Result.retry()
 
@@ -49,40 +104,44 @@ class LocationLoggingWorker(
             val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ENGLISH).format(Date())
 
             val json = JSONObject().apply {
-                put("latitude", location.latitude)
-                put("longitude", location.longitude)
+                put("latitude",        location.latitude)
+                put("longitude",       location.longitude)
                 put("accuracy_meters", location.accuracy.toDouble())
-                put("timestamp", timestamp)
-                put("device_id", deviceLabel)
+                put("timestamp",       timestamp)
+                put("device_id",       deviceLabel)
             }
 
+            val mediaType  = "application/json; charset=utf-8".toMediaType()
             val jsonString = json.toString()
-            val mediaType = "application/json; charset=utf-8".toMediaType()
-
-            val request = Request.Builder()
-                .url(googleScriptUrl)
+            val request    = Request.Builder()
+                .url("https://script.google.com/macros/s/AKfycbwRg35ecxkZIu9auwejtXjBzLXwLV156ADlEF3XtyfIj5TyAVNtmAglPfwWdLbBHhL-/exec")
                 .post(jsonString.toRequestBody(mediaType))
                 .build()
 
-            client.newCall(request).execute().use { resp ->
+            val postResult = client.newCall(request).execute().use { resp ->
                 when {
                     resp.isSuccessful -> Result.success()
                     resp.code in 300..399 -> {
-                        // Follow redirect manually, keeping POST + body intact
                         val redirectUrl = resp.header("Location") ?: return Result.retry()
-                        val redirectReq = Request.Builder()
+                        val r2 = Request.Builder()
                             .url(redirectUrl)
                             .post(jsonString.toRequestBody(mediaType))
                             .build()
-                        client.newCall(redirectReq).execute().use { r2 ->
-                            if (r2.isSuccessful) Result.success() else Result.retry()
+                        client.newCall(r2).execute().use { r ->
+                            if (r.isSuccessful) Result.success() else Result.retry()
                         }
                     }
                     else -> Result.retry()
                 }
             }
+
+            // Schedule the next clock-boundary run regardless of success/retry
+            scheduleNext(applicationContext)
+            postResult
+
         } catch (e: Exception) {
             e.printStackTrace()
+            scheduleNext(applicationContext)   // keep chain alive even on exception
             Result.retry()
         }
     }
@@ -104,6 +163,19 @@ class LocationLoggingWorker(
             } catch (e2: Exception) {
                 null
             }
+        }
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "Location Logging",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply { description = "Silent background location logging" }
+            val nm = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE)
+                    as NotificationManager
+            nm.createNotificationChannel(channel)
         }
     }
 }

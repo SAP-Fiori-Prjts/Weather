@@ -279,7 +279,7 @@ fun WeatherScreenV2(
                         val progress = (currentHour - 6).coerceIn(0, 12) / 12f
                         val angle = (180 + progress * 180).toDouble()
                         val cx = size.width / 2 + (size.width / 2) * kotlin.math.cos(Math.toRadians(angle)).toFloat()
-                        val cy = size.height - (size.height) * kotlin.math.sin(Math.toRadians(angle)).toFloat()
+                        val cy = size.height / 2 + (size.height / 2) * kotlin.math.sin(Math.toRadians(angle)).toFloat()
                         drawCircle(color = V2Amber, radius = 4.dp.toPx(), center = Offset(cx, cy))
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -518,11 +518,9 @@ fun WeatherScreenV2(
                     }
                     V2BentoTile(modifier = Modifier.weight(1f).height(90.dp)) {
                         Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-                            Text("☀️", fontSize = 20.sp)
-                            Spacer(Modifier.height(4.dp))
-                            Text("UV Index", color = V2Dim, fontSize = 11.sp)
+                            Text(v2WeatherIcon(currentWeatherCode), fontSize = 22.sp)
                             Spacer(Modifier.weight(1f))
-                            Text(uvIndex, color = V2White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                            Text(statusText, color = V2White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
                         }
                     }
                 }

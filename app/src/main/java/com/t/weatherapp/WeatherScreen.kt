@@ -143,16 +143,52 @@ fun WeatherScreen(
             return
         }
 
-        // ── Initial loading screen ────────────────────────────────────────────
+        // ── Initial loading / error screen ───────────────────────────────────
         if (hourlyForecast.isEmpty()) {
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                CircularProgressIndicator(color = White, strokeWidth = 3.dp, modifier = Modifier.size(52.dp))
-                Spacer(Modifier.height(22.dp))
-                Text(statusText, color = White, fontSize = 16.sp)
+            if (isRefreshing) {
+                // Genuinely loading — show spinner
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    CircularProgressIndicator(color = White, strokeWidth = 3.dp, modifier = Modifier.size(52.dp))
+                    Spacer(Modifier.height(22.dp))
+                    Text(statusText, color = White, fontSize = 16.sp)
+                }
+            } else {
+                // Load failed (offline or network error) — show actionable error screen
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(36.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(if (isOffline) "📵" else "⚠️", fontSize = 64.sp)
+                    Spacer(Modifier.height(20.dp))
+                    Text(
+                        if (isOffline) "No Internet Connection" else "Could Not Load Weather",
+                        color = White, fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        if (isOffline)
+                            "Turn on mobile data or Wi-Fi, then tap Retry."
+                        else
+                            "Check your connection and tap Retry.",
+                        color = SubText, fontSize = 15.sp,
+                        textAlign = TextAlign.Center, lineHeight = 22.sp
+                    )
+                    Spacer(Modifier.height(36.dp))
+                    Button(
+                        onClick = onRefresh,
+                        colors = ButtonDefaults.buttonColors(containerColor = AccentBlue),
+                        modifier = Modifier.fillMaxWidth().height(54.dp),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text("Retry", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
             }
             return
         }

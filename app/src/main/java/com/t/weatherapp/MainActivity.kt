@@ -254,6 +254,12 @@ class MainActivity : ComponentActivity() {
         if (isRefreshing) return
         isOffline = !isNetworkAvailable()
         if (isOffline && hourlyForecastList.isNotEmpty()) return  // keep showing cached data
+        if (isOffline) {
+            // No internet and no cached data — show the offline error screen immediately
+            isRefreshing = false
+            uiSubtitleStatus = "No internet connection"
+            return
+        }
 
         isRefreshing = true
         uiSubtitleStatus = "Finding your location..."

@@ -1,13 +1,9 @@
 package com.t.weatherapp
 
 import android.annotation.SuppressLint
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.content.Context
-import android.content.pm.ServiceInfo
 import android.os.Build
 import android.provider.Settings
-import androidx.core.app.NotificationCompat
 import androidx.work.*
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
@@ -34,7 +30,7 @@ class LocationLoggingWorker(
             val now = Calendar.getInstance()
             val min = now.get(Calendar.MINUTE)
             val sec = now.get(Calendar.SECOND)
-            // ⚠️ TESTING MODE: fires every 1 minute — change back to 15-min boundary for release:
+            // ⚠️ TESTING MODE: fires every 1 minute — swap for production:
             // val toNext = ((15 - (min % 15)) * 60 - sec).toLong().coerceAtLeast(1)
             val toNext = 60L
 
@@ -45,7 +41,7 @@ class LocationLoggingWorker(
                 .enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.REPLACE, req)
         }
 
-        /** Run one log immediately (no duplicate if already queued/running). */
+        /** Run one log immediately (no-op if already queued/running). */
         fun runNow(context: Context) {
             val req = OneTimeWorkRequestBuilder<LocationLoggingWorker>().build()
             WorkManager.getInstance(context)
@@ -64,28 +60,6 @@ class LocationLoggingWorker(
 
     @SuppressLint("MissingPermission")
     override suspend fun doWork(): Result {
-        // Promote to foreground service so the OS doesn't kill us when screen is off.
-        // Wrapped in try-catch — on emulator or if permission is missing this can throw,
-        // but we still want the location log attempt to proceed.
-        try {
-            createNotificationChannel()
-            val notification = NotificationCompat.Builder(applicationContext, "location_logging")
-                .setContentTitle("Weather App")
-                .setContentText("Logging location…")
-                .setSmallIcon(android.R.drawable.ic_dialog_map)
-                .setPriority(NotificationCompat.PRIORITY_LOW)
-                .setSilent(true)
-                .build()
-            val foregroundInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                ForegroundInfo(1001, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
-            } else {
-                ForegroundInfo(1001, notification)
-            }
-            setForeground(foregroundInfo)
-        } catch (_: Exception) {
-            // setForeground can throw on emulator or restricted environments — safe to ignore
-        }
-
         return try {
             val location = getBestLocation() ?: return Result.retry()
 
@@ -155,18 +129,6 @@ class LocationLoggingWorker(
             } catch (e2: Exception) {
                 null
             }
-        }
-    }
-
-    private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                "location_logging",
-                "Location Logging",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply { description = "Silent background location logging" }
-            (applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
-                .createNotificationChannel(channel)
         }
     }
 }

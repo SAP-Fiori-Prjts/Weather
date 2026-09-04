@@ -17,6 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
 import androidx.lifecycle.lifecycleScope
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.google.android.gms.location.LocationServices
@@ -217,11 +218,25 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun ensureTrackingRunning() {
-        val req = PeriodicWorkRequestBuilder<LocationLoggingWorker>(15, TimeUnit.MINUTES).build()
-        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+        val wm = WorkManager.getInstance(this)
+
+        // Log one entry immediately when the app opens
+        wm.enqueue(OneTimeWorkRequestBuilder<LocationLoggingWorker>().build())
+
+        // Calculate delay to the next 15-min clock boundary (:00, :15, :30, :45)
+        val now = Calendar.getInstance()
+        val minuteOfHour = now.get(Calendar.MINUTE)
+        val secondOfMinute = now.get(Calendar.SECOND)
+        val minutesToNext = 15 - (minuteOfHour % 15)
+        val delaySeconds = (minutesToNext * 60 - secondOfMinute).toLong().coerceAtLeast(1)
+
+        val periodicReq = PeriodicWorkRequestBuilder<LocationLoggingWorker>(15, TimeUnit.MINUTES)
+            .setInitialDelay(delaySeconds, TimeUnit.SECONDS)
+            .build()
+        wm.enqueueUniquePeriodicWork(
             "BackgroundLocationTracker",
             ExistingPeriodicWorkPolicy.UPDATE,
-            req
+            periodicReq
         )
     }
 

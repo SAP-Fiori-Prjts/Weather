@@ -27,9 +27,11 @@ class LocationLoggingWorker(
     private val googleScriptUrl =
         "https://script.google.com/macros/s/AKfycbwRg35ecxkZIu9auwejtXjBzLXwLV156ADlEF3XtyfIj5TyAVNtmAglPfwWdLbBHhL-/exec"
 
+    // followRedirects=false: Google Apps Script returns 302; OkHttp would silently convert
+    // the POST to GET (dropping the body). We handle the redirect manually, re-POSTing.
     private val client = OkHttpClient.Builder()
-        .followRedirects(true)
-        .followSslRedirects(true)
+        .followRedirects(false)
+        .followSslRedirects(false)
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
@@ -54,11 +56,30 @@ class LocationLoggingWorker(
                 put("device_id", deviceLabel)
             }
 
-            val body = json.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
-            val request = Request.Builder().url(googleScriptUrl).post(body).build()
+            val jsonString = json.toString()
+            val mediaType = "application/json; charset=utf-8".toMediaType()
 
-            client.newCall(request).execute().use { response ->
-                if (response.isSuccessful) Result.success() else Result.retry()
+            val request = Request.Builder()
+                .url(googleScriptUrl)
+                .post(jsonString.toRequestBody(mediaType))
+                .build()
+
+            client.newCall(request).execute().use { resp ->
+                when {
+                    resp.isSuccessful -> Result.success()
+                    resp.code in 300..399 -> {
+                        // Follow redirect manually, keeping POST + body intact
+                        val redirectUrl = resp.header("Location") ?: return Result.retry()
+                        val redirectReq = Request.Builder()
+                            .url(redirectUrl)
+                            .post(jsonString.toRequestBody(mediaType))
+                            .build()
+                        client.newCall(redirectReq).execute().use { r2 ->
+                            if (r2.isSuccessful) Result.success() else Result.retry()
+                        }
+                    }
+                    else -> Result.retry()
+                }
             }
         } catch (e: Exception) {
             e.printStackTrace()
@@ -70,8 +91,9 @@ class LocationLoggingWorker(
     private fun getBestLocation(): android.location.Location? {
         val fusedClient = LocationServices.getFusedLocationProviderClient(applicationContext)
         return try {
+            // HIGH_ACCURACY = GPS chip (5-15 m). BALANCED would give ~100 m (cell towers).
             val fresh = Tasks.await(
-                fusedClient.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, null),
+                fusedClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null),
                 20, TimeUnit.SECONDS
             )
             if (fresh != null) return fresh

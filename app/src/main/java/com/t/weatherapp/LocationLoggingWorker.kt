@@ -38,8 +38,9 @@ class LocationLoggingWorker(
             val now = Calendar.getInstance()
             val min = now.get(Calendar.MINUTE)
             val sec = now.get(Calendar.SECOND)
-            // Seconds until the next :00 / :15 / :30 / :45 boundary
-            val toNext = ((15 - (min % 15)) * 60 - sec).toLong().coerceAtLeast(1)
+            // ⚠️ TESTING MODE: fires every 1 minute — change back to 15-min boundary for release:
+            // val toNext = ((15 - (min % 15)) * 60 - sec).toLong().coerceAtLeast(1)
+            val toNext = 60L
 
             val req = OneTimeWorkRequestBuilder<LocationLoggingWorker>()
                 .setInitialDelay(toNext, TimeUnit.SECONDS)

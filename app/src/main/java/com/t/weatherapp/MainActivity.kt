@@ -124,7 +124,11 @@ class MainActivity : ComponentActivity() {
                     this@MainActivity, Manifest.permission.ACCESS_FINE_LOCATION
                 ) == android.content.pm.PackageManager.PERMISSION_GRANTED
 
-                if (savedGranted && systemGranted) {
+                if (systemGranted) {
+                    if (!savedGranted) {
+                        getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+                            .edit().putBoolean("location_granted", true).apply()
+                    }
                     isLocationPermissionGranted = true
                     fetchLocationAndWeather()
                     requestBackgroundLocationIfNeeded()

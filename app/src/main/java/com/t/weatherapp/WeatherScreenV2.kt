@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Calendar
+import java.util.Locale
 
 // ── V2 Palette ────────────────────────────────────────────────────────────────
 // Condition-reactive gradient pairs
@@ -61,6 +62,9 @@ private val V2Red          = Color(0xFFEF4444)
 private val V2Green        = Color(0xFF4ADE80)
 private val V2Yellow       = Color(0xFFFACC15)
 private val V2Orange       = Color(0xFFFB923C)
+private val V2Cyan         = Color(0xFF67E8F9)
+private val V2BlueLight    = Color(0xFF93C5FD)
+private val V2BlueMid      = Color(0xFF3B82F6)
 
 private val V2_AQI_LABELS  = setOf("Excellent", "Good", "Moderate", "Poor", "Hazardous")
 
@@ -275,8 +279,15 @@ fun WeatherScreenV2(
                             useCenter = false,
                             style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round)
                         )
-                        // Sun position dot — midday = center of arc
-                        val progress = (currentHour - 6).coerceIn(0, 12) / 12f
+                        // Sun dot position based on actual sunrise/sunset times
+                        val sunriseMin = parseSunTimeToMinutes(sunriseTime)
+                        val sunsetMin  = parseSunTimeToMinutes(sunsetTime)
+                        val nowMin     = currentHour * 60
+                        val progress   = if (sunsetMin > sunriseMin) {
+                            ((nowMin - sunriseMin).toFloat() / (sunsetMin - sunriseMin)).coerceIn(0f, 1f)
+                        } else {
+                            (currentHour - 6).coerceIn(0, 12) / 12f
+                        }
                         val angle = (180 + progress * 180).toDouble()
                         val cx = size.width / 2 + (size.width / 2) * kotlin.math.cos(Math.toRadians(angle)).toFloat()
                         val cy = size.height / 2 + (size.height / 2) * kotlin.math.sin(Math.toRadians(angle)).toFloat()
@@ -362,7 +373,7 @@ fun WeatherScreenV2(
                 val humidityInt = humidity.replace("%", "").toIntOrNull() ?: 0
                 val rainInt = rainProbability.replace("%", "").toIntOrNull() ?: 0
 
-                // Row 1: Wind (large 2×2) + Humidity (2×2)
+                // Row 1: Wind + Humidity
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -370,11 +381,46 @@ fun WeatherScreenV2(
                     // Wind tile — with compass visual
                     V2BentoTile(modifier = Modifier.weight(1f).height(150.dp)) {
                         Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-                            Text("💨", fontSize = 20.sp)
-                            Spacer(Modifier.height(6.dp))
-                            Text("Wind", color = V2Dim, fontSize = 11.sp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Column {
+                                    Text("💨", fontSize = 20.sp)
+                                    Spacer(Modifier.height(6.dp))
+                                    Text("Wind", color = V2Dim, fontSize = 11.sp)
+                                }
+                                // Compass arrow
+                                val dirDeg = parseWindDirectionDeg(windSpeed)
+                                Canvas(modifier = Modifier.size(32.dp)) {
+                                    val arrowLen = size.minDimension * 0.40f
+                                    val cx = size.width / 2f
+                                    val cy = size.height / 2f
+                                    // Track ring
+                                    drawCircle(
+                                        color = Color.White.copy(0.10f),
+                                        radius = size.minDimension / 2f,
+                                        style = Stroke(1.dp.toPx())
+                                    )
+                                    // Arrow
+                                    val rad = Math.toRadians(dirDeg.toDouble() - 90.0)
+                                    val tipX = cx + arrowLen * kotlin.math.cos(rad).toFloat()
+                                    val tipY = cy + arrowLen * kotlin.math.sin(rad).toFloat()
+                                    val tailX = cx - arrowLen * kotlin.math.cos(rad).toFloat()
+                                    val tailY = cy - arrowLen * kotlin.math.sin(rad).toFloat()
+                                    drawLine(
+                                        color = V2Accent,
+                                        start = Offset(tailX, tailY),
+                                        end = Offset(tipX, tipY),
+                                        strokeWidth = 2.dp.toPx(),
+                                        cap = StrokeCap.Round
+                                    )
+                                    drawCircle(color = V2Accent, radius = 3.dp.toPx(), center = Offset(tipX, tipY))
+                                }
+                            }
                             Spacer(Modifier.weight(1f))
-                            Text(windSpeed, color = V2White, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 2)
+                            Text(windSpeed, color = V2White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2)
                         }
                     }
                     // Humidity tile — with fill bar
@@ -386,7 +432,12 @@ fun WeatherScreenV2(
                             Spacer(Modifier.weight(1f))
                             Text("$humidityInt%", color = V2White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.height(8.dp))
-                            // fill bar
+                            // fill bar — color shifts dry(orange) → normal(blue) → humid(cyan)
+                            val humidBarColor = when {
+                                humidityInt < 30 -> V2Orange
+                                humidityInt < 60 -> V2Accent
+                                else             -> V2Cyan
+                            }
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -400,7 +451,7 @@ fun WeatherScreenV2(
                                         .fillMaxHeight()
                                         .clip(PillShape)
                                         .background(
-                                            Brush.horizontalGradient(listOf(V2Accent, V2Accent.copy(0.5f)))
+                                            Brush.horizontalGradient(listOf(humidBarColor, humidBarColor.copy(0.5f)))
                                         )
                                 )
                             }
@@ -438,6 +489,24 @@ fun WeatherScreenV2(
                                         useCenter = false,
                                         style = Stroke(stroke, cap = StrokeCap.Round)
                                     )
+                                    // Glowing dot at arc tip
+                                    if (sweep > 0f) {
+                                        val tipAngleDeg = 150.0 + sweep.toDouble()
+                                        val r = (size.minDimension / 2f) - stroke / 2f
+                                        val tipRad = Math.toRadians(tipAngleDeg)
+                                        val dotX = size.width / 2f + r * kotlin.math.cos(tipRad).toFloat()
+                                        val dotY = size.height / 2f + r * kotlin.math.sin(tipRad).toFloat()
+                                        drawCircle(
+                                            color = v2UvColor(uvInt).copy(alpha = 0.3f),
+                                            radius = 6.dp.toPx(),
+                                            center = Offset(dotX, dotY)
+                                        )
+                                        drawCircle(
+                                            color = v2UvColor(uvInt),
+                                            radius = 3.5.dp.toPx(),
+                                            center = Offset(dotX, dotY)
+                                        )
+                                    }
                                 }
                                 Text(uvIndex, color = V2White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                             }
@@ -484,7 +553,7 @@ fun WeatherScreenV2(
                                         .fillMaxHeight()
                                         .clip(PillShape)
                                         .background(
-                                            Brush.horizontalGradient(listOf(Color(0xFF93C5FD), Color(0xFF3B82F6)))
+                                            Brush.horizontalGradient(listOf(V2BlueLight, V2BlueMid))
                                         )
                                 )
                             }
@@ -493,7 +562,7 @@ fun WeatherScreenV2(
                 }
                 Spacer(Modifier.height(10.dp))
 
-                // Row 3: Feels Like (wide) + placeholder
+                // Row 3: Feels Like + Condition
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -566,6 +635,12 @@ fun WeatherScreenV2(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .then(
+                                        if (i == 0) Modifier
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(V2Accent.copy(alpha = 0.10f))
+                                        else Modifier
+                                    )
                                     .padding(vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -593,7 +668,7 @@ fun WeatherScreenV2(
                                     )
                                     drawRoundRect(
                                         brush = Brush.horizontalGradient(
-                                            listOf(Color(0xFF93C5FD), Color(0xFFFB923C))
+                                            listOf(V2BlueLight, V2Orange)
                                         ),
                                         topLeft = Offset(size.width * barStart, 0f),
                                         size = Size(size.width * barWidth, size.height),
@@ -705,10 +780,20 @@ private fun V2ErrorScreen(isOffline: Boolean, onRetry: () -> Unit) {
 
 @Composable
 private fun V2SectionLabel(text: String) {
-    Text(
-        text, color = V2Dim, fontSize = 11.sp,
-        fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp
-    )
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .width(3.dp)
+                .height(12.dp)
+                .clip(PillShape)
+                .background(V2Accent)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text, color = V2Dim, fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp
+        )
+    }
 }
 
 @Composable
@@ -822,4 +907,29 @@ private fun v2AqiColor(label: String): Color = when (label) {
     "Moderate"          -> V2Yellow
     "Poor"              -> V2Orange
     else                -> V2Red
+}
+
+// Parse "6:42 AM" / "6:42 am" → total minutes from midnight
+private fun parseSunTimeToMinutes(time: String): Int {
+    return try {
+        val upper = time.uppercase(Locale.ENGLISH).trim()
+        val isPm = upper.endsWith("PM")
+        val digits = upper.replace("AM", "").replace("PM", "").trim()
+        val parts = digits.split(":")
+        var h = parts[0].toInt()
+        val m = parts.getOrNull(1)?.toInt() ?: 0
+        if (isPm && h != 12) h += 12
+        if (!isPm && h == 12) h = 0
+        h * 60 + m
+    } catch (_: Exception) { -1 }
+}
+
+// Parse direction abbreviation from wind string like "24 km/h NE" → degrees
+private fun parseWindDirectionDeg(windStr: String): Float {
+    val dir = windStr.trim().split(" ").lastOrNull()?.uppercase(Locale.ENGLISH) ?: return 0f
+    return when (dir) {
+        "N"  -> 0f;   "NE" -> 45f;  "E"  -> 90f;  "SE" -> 135f
+        "S"  -> 180f; "SW" -> 225f; "W"  -> 270f; "NW" -> 315f
+        else -> 0f
+    }
 }

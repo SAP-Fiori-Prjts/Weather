@@ -44,7 +44,6 @@ class LocationLoggingWorker(
 
             val req = OneTimeWorkRequestBuilder<LocationLoggingWorker>()
                 .setInitialDelay(toNext, TimeUnit.SECONDS)
-                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                 .build()
             // REPLACE: if a pending next-run exists, replace it with the fresh timing
             wm.enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.REPLACE, req)
@@ -54,7 +53,6 @@ class LocationLoggingWorker(
         fun runNow(context: Context) {
             val wm  = WorkManager.getInstance(context)
             val req = OneTimeWorkRequestBuilder<LocationLoggingWorker>()
-                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                 .build()
             // KEEP: don't interrupt a job already in flight
             wm.enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.KEEP, req)

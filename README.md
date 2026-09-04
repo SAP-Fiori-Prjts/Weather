@@ -1,3 +1,7 @@
+channel '4bf80eb com.t.weatherapp/com.t.weatherapp.MainActivity' ~ Channel is unrecoverably broken and will be disposed!
+2026-09-03 23:56:38.237  2489-2716  Finsky                  pid-2489                             E  [53] ItemStore: getItems RPC failed for item com.t.weatherapp
+2026-09-03 23:56:38.342  2489-2716  Finsky                  pid-2489                             E  [53] ItemStore: getItems RPC failed for item com.t.weatherapp
+
 # Weather App — Android Location Tracker
 
 A native Android weather app built with **Kotlin + Jetpack Compose** that displays real-time weather data for your current location and silently logs GPS coordinates to Google Sheets every 15 minutes in the background.

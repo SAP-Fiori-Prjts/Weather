@@ -68,6 +68,7 @@ class MainActivity : ComponentActivity() {
 
     private var backgroundLocationRequested = false
     private var trackingEnsured = false
+    private var isBackgroundPermissionMissing by mutableStateOf(false)
 
     // ── Network / API ─────────────────────────────────────────────────────────
     private val weatherRetrofit by lazy {
@@ -165,6 +166,7 @@ class MainActivity : ComponentActivity() {
                 isPermissionGranted       = isLocationPermissionGranted,
                 isPermissionPermanentlyDenied = isPermissionPermanentlyDenied,
                 isOffline                 = isOffline,
+                isBackgroundPermissionMissing = isBackgroundPermissionMissing,
                 isRefreshing              = isRefreshing,
                 onRefresh                 = { fetchLocationAndWeather() },
                 onToggleUnit              = { toggleTemperatureUnit() },
@@ -177,7 +179,8 @@ class MainActivity : ComponentActivity() {
                         )
                     )
                 },
-                onOpenSettings            = { openAppSettings() }
+                onOpenSettings            = { openAppSettings() },
+                onDismissBackgroundBanner = { isBackgroundPermissionMissing = false }
             )
         }
     }
@@ -203,6 +206,7 @@ class MainActivity : ComponentActivity() {
             ) == android.content.pm.PackageManager.PERMISSION_GRANTED
             if (bgGranted) {
                 trackingEnsured = true
+                isBackgroundPermissionMissing = false
                 ensureTrackingRunning()
             }
         }
@@ -223,8 +227,16 @@ class MainActivity : ComponentActivity() {
             val granted = androidx.core.content.ContextCompat.checkSelfPermission(
                 this, Manifest.permission.ACCESS_BACKGROUND_LOCATION
             ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-            if (granted) ensureTrackingRunning()
-            else backgroundLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+            if (granted) {
+                ensureTrackingRunning()
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                // Android 11+: OS blocks the background location dialog entirely.
+                // Show an in-app banner guiding the user to Settings instead.
+                isBackgroundPermissionMissing = true
+            } else {
+                // Android 10 only: dialog is still allowed
+                backgroundLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+            }
         } else {
             ensureTrackingRunning()
         }

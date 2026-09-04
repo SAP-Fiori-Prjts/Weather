@@ -77,12 +77,14 @@ fun WeatherScreen(
     isPermissionGranted: Boolean,
     isPermissionPermanentlyDenied: Boolean,
     isOffline: Boolean,
+    isBackgroundPermissionMissing: Boolean,
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
     onToggleUnit: () -> Unit,
     onShare: () -> Unit,
     onRequestPermissions: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onDismissBackgroundBanner: () -> Unit
 ) {
     val gradientColors = when {
         isNightMode -> listOf(GradientNightTop, GradientNightMid, GradientNightBot)
@@ -250,6 +252,18 @@ fun WeatherScreen(
                         icon = "⏱",
                         message = "Data is ${hoursAgo}h old — pull down to refresh",
                         color = BannerAmber
+                    )
+                    Spacer(Modifier.height(10.dp))
+                }
+
+                if (isBackgroundPermissionMissing) {
+                    DismissableBannerCard(
+                        icon = "📍",
+                        message = "Allow 'all the time' location in Settings to enable background GPS logging",
+                        color = BannerAmber,
+                        actionLabel = "Open Settings",
+                        onAction = onOpenSettings,
+                        onDismiss = onDismissBackgroundBanner
                     )
                     Spacer(Modifier.height(10.dp))
                 }
@@ -476,6 +490,45 @@ private fun BannerCard(icon: String, message: String, color: Color) {
         Text(icon, fontSize = 16.sp)
         Spacer(Modifier.width(10.dp))
         Text(message, color = White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun DismissableBannerCard(
+    icon: String,
+    message: String,
+    color: Color,
+    actionLabel: String,
+    onAction: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(color.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(icon, fontSize = 16.sp)
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(message, color = White, fontSize = 13.sp, fontWeight = FontWeight.Medium, lineHeight = 18.sp)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = actionLabel,
+                color = color,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.clickable(onClick = onAction)
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = "✕",
+            color = SubText,
+            fontSize = 14.sp,
+            modifier = Modifier.clickable(onClick = onDismiss)
+        )
     }
 }
 

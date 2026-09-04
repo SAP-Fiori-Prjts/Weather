@@ -70,6 +70,9 @@ class MainActivity : ComponentActivity() {
     private var trackingEnsured = false
     private var isBackgroundPermissionMissing by mutableStateOf(false)
 
+    // ── UI variant toggle — set true to test new Frosted Glass design ─────────
+    private val useNewUI = true
+
     // ── Network / API ─────────────────────────────────────────────────────────
     private val weatherRetrofit by lazy {
         Retrofit.Builder()
@@ -140,48 +143,93 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            WeatherScreen(
-                locationName              = uiLocationName,
-                currentTempC              = currentTempCelsius,
-                feelsLikeC                = feelsLikeCelsius,
-                isCelsius                 = isCelsius,
-                statusText                = uiSubtitleStatus,
-                hourlyForecast            = hourlyForecastList,
-                hourlyWeatherCodes        = hourlyWeatherCodesList,
-                dailyWeatherCodes         = dailyWeatherCodesList,
-                dailyMinTemps             = dailyMinTempsList,
-                dailyMaxTemps             = dailyMaxTempsList,
-                currentHour               = deviceCurrentHour,
-                sunriseTime               = uiSunriseTime,
-                sunsetTime                = uiSunsetTime,
-                currentWeatherCode        = uiWeatherCode,
-                windSpeed                 = uiWindSpeed,
-                humidity                  = uiHumidity,
-                uvIndex                   = uiUVIndex,
-                rainProbability           = uiPrecipitationProb,
-                airQualityLabel           = uiAirQualityText,
-                lastUpdated               = uiLastUpdated,
-                lastFetchTimestamp        = lastFetchTimestamp,
-                isNightMode               = isNightModeActive,
-                isPermissionGranted       = isLocationPermissionGranted,
-                isPermissionPermanentlyDenied = isPermissionPermanentlyDenied,
-                isOffline                 = isOffline,
-                isBackgroundPermissionMissing = isBackgroundPermissionMissing,
-                isRefreshing              = isRefreshing,
-                onRefresh                 = { fetchLocationAndWeather() },
-                onToggleUnit              = { toggleTemperatureUnit() },
-                onShare                   = { shareWeather() },
-                onRequestPermissions      = {
-                    locationPermissionLauncher.launch(
-                        arrayOf(
-                            Manifest.permission.ACCESS_FINE_LOCATION,
-                            Manifest.permission.ACCESS_COARSE_LOCATION
+            if (useNewUI) {
+                WeatherScreenV2(
+                    locationName              = uiLocationName,
+                    currentTempC              = currentTempCelsius,
+                    feelsLikeC                = feelsLikeCelsius,
+                    isCelsius                 = isCelsius,
+                    statusText                = uiSubtitleStatus,
+                    hourlyForecast            = hourlyForecastList,
+                    hourlyWeatherCodes        = hourlyWeatherCodesList,
+                    dailyWeatherCodes         = dailyWeatherCodesList,
+                    dailyMinTemps             = dailyMinTempsList,
+                    dailyMaxTemps             = dailyMaxTempsList,
+                    currentHour               = deviceCurrentHour,
+                    sunriseTime               = uiSunriseTime,
+                    sunsetTime                = uiSunsetTime,
+                    currentWeatherCode        = uiWeatherCode,
+                    windSpeed                 = uiWindSpeed,
+                    humidity                  = uiHumidity,
+                    uvIndex                   = uiUVIndex,
+                    rainProbability           = uiPrecipitationProb,
+                    airQualityLabel           = uiAirQualityText,
+                    lastUpdated               = uiLastUpdated,
+                    lastFetchTimestamp        = lastFetchTimestamp,
+                    isNightMode               = isNightModeActive,
+                    isPermissionGranted       = isLocationPermissionGranted,
+                    isPermissionPermanentlyDenied = isPermissionPermanentlyDenied,
+                    isOffline                 = isOffline,
+                    isBackgroundPermissionMissing = isBackgroundPermissionMissing,
+                    isRefreshing              = isRefreshing,
+                    onRefresh                 = { fetchLocationAndWeather() },
+                    onToggleUnit              = { toggleTemperatureUnit() },
+                    onShare                   = { shareWeather() },
+                    onRequestPermissions      = {
+                        locationPermissionLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION
+                            )
                         )
-                    )
-                },
-                onOpenSettings            = { openAppSettings() },
-                onDismissBackgroundBanner = { isBackgroundPermissionMissing = false }
-            )
+                    },
+                    onOpenSettings            = { openAppSettings() },
+                    onDismissBackgroundBanner = { isBackgroundPermissionMissing = false }
+                )
+            } else {
+                WeatherScreen(
+                    locationName              = uiLocationName,
+                    currentTempC              = currentTempCelsius,
+                    feelsLikeC                = feelsLikeCelsius,
+                    isCelsius                 = isCelsius,
+                    statusText                = uiSubtitleStatus,
+                    hourlyForecast            = hourlyForecastList,
+                    hourlyWeatherCodes        = hourlyWeatherCodesList,
+                    dailyWeatherCodes         = dailyWeatherCodesList,
+                    dailyMinTemps             = dailyMinTempsList,
+                    dailyMaxTemps             = dailyMaxTempsList,
+                    currentHour               = deviceCurrentHour,
+                    sunriseTime               = uiSunriseTime,
+                    sunsetTime                = uiSunsetTime,
+                    currentWeatherCode        = uiWeatherCode,
+                    windSpeed                 = uiWindSpeed,
+                    humidity                  = uiHumidity,
+                    uvIndex                   = uiUVIndex,
+                    rainProbability           = uiPrecipitationProb,
+                    airQualityLabel           = uiAirQualityText,
+                    lastUpdated               = uiLastUpdated,
+                    lastFetchTimestamp        = lastFetchTimestamp,
+                    isNightMode               = isNightModeActive,
+                    isPermissionGranted       = isLocationPermissionGranted,
+                    isPermissionPermanentlyDenied = isPermissionPermanentlyDenied,
+                    isOffline                 = isOffline,
+                    isBackgroundPermissionMissing = isBackgroundPermissionMissing,
+                    isRefreshing              = isRefreshing,
+                    onRefresh                 = { fetchLocationAndWeather() },
+                    onToggleUnit              = { toggleTemperatureUnit() },
+                    onShare                   = { shareWeather() },
+                    onRequestPermissions      = {
+                        locationPermissionLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION
+                            )
+                        )
+                    },
+                    onOpenSettings            = { openAppSettings() },
+                    onDismissBackgroundBanner = { isBackgroundPermissionMissing = false }
+                )
+            }
         }
     }
 

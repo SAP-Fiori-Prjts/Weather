@@ -1,9 +1,13 @@
 package com.t.weatherapp
 
 import android.annotation.SuppressLint
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.provider.Settings
+import androidx.core.app.NotificationCompat
 import androidx.work.*
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
@@ -60,6 +64,28 @@ class LocationLoggingWorker(
 
     @SuppressLint("MissingPermission")
     override suspend fun doWork(): Result {
+        // Promote to foreground service so the OS doesn't kill us when screen is off.
+        // Wrapped in try-catch — on emulator or if permission is missing this can throw,
+        // but we still want the location log attempt to proceed.
+        try {
+            createNotificationChannel()
+            val notification = NotificationCompat.Builder(applicationContext, "location_logging")
+                .setContentTitle("Weather App")
+                .setContentText("Logging location…")
+                .setSmallIcon(android.R.drawable.ic_dialog_map)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setSilent(true)
+                .build()
+            val foregroundInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ForegroundInfo(1001, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+            } else {
+                ForegroundInfo(1001, notification)
+            }
+            setForeground(foregroundInfo)
+        } catch (_: Exception) {
+            // setForeground can throw on emulator or restricted environments — safe to ignore
+        }
+
         return try {
             val location = getBestLocation() ?: return Result.retry()
 
@@ -129,6 +155,18 @@ class LocationLoggingWorker(
             } catch (e2: Exception) {
                 null
             }
+        }
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                "location_logging",
+                "Location Logging",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply { description = "Silent background location logging" }
+            (applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager)
+                .createNotificationChannel(channel)
         }
     }
 }

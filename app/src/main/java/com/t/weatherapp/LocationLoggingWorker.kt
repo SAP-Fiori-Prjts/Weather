@@ -1,13 +1,9 @@
 package com.t.weatherapp
 
 import android.annotation.SuppressLint
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.content.Context
-import android.content.pm.ServiceInfo
 import android.os.Build
 import android.provider.Settings
-import androidx.core.app.NotificationCompat
 import androidx.work.*
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
@@ -27,14 +23,10 @@ class LocationLoggingWorker(
 ) : CoroutineWorker(context, workerParams) {
 
     companion object {
-        const val CHANNEL_ID    = "location_logging"
-        const val NOTIFICATION_ID = 1001
-        // Unique name used for ALL one-shot enqueues — guarantees only one job queued at a time
-        const val WORK_NAME     = "LocationLogOnce"
+        const val WORK_NAME = "LocationLogOnce"
 
-        /** Enqueue one log now (deduplicated), then schedule the next clock-boundary run. */
+        /** Schedule next run at the next :00/:15/:30/:45 clock boundary. */
         fun scheduleNext(context: Context) {
-            val wm  = WorkManager.getInstance(context)
             val now = Calendar.getInstance()
             val min = now.get(Calendar.MINUTE)
             val sec = now.get(Calendar.SECOND)
@@ -45,17 +37,15 @@ class LocationLoggingWorker(
             val req = OneTimeWorkRequestBuilder<LocationLoggingWorker>()
                 .setInitialDelay(toNext, TimeUnit.SECONDS)
                 .build()
-            // REPLACE: if a pending next-run exists, replace it with the fresh timing
-            wm.enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.REPLACE, req)
+            WorkManager.getInstance(context)
+                .enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.REPLACE, req)
         }
 
-        /** Run one log immediately (deduplicated), then chain the next boundary run. */
+        /** Run one log immediately (no duplicate if already queued/running). */
         fun runNow(context: Context) {
-            val wm  = WorkManager.getInstance(context)
-            val req = OneTimeWorkRequestBuilder<LocationLoggingWorker>()
-                .build()
-            // KEEP: don't interrupt a job already in flight
-            wm.enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.KEEP, req)
+            val req = OneTimeWorkRequestBuilder<LocationLoggingWorker>().build()
+            WorkManager.getInstance(context)
+                .enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.KEEP, req)
         }
     }
 
@@ -68,30 +58,8 @@ class LocationLoggingWorker(
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
 
-    override suspend fun getForegroundInfo(): ForegroundInfo {
-        createNotificationChannel()
-        val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
-            .setContentTitle("Weather App")
-            .setContentText("Logging location…")
-            .setSmallIcon(android.R.drawable.ic_menu_mylocation)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .setSilent(true)
-            .build()
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ForegroundInfo(
-                NOTIFICATION_ID, notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-            )
-        } else {
-            ForegroundInfo(NOTIFICATION_ID, notification)
-        }
-    }
-
     @SuppressLint("MissingPermission")
     override suspend fun doWork(): Result {
-        // Run as expedited foreground so the OS doesn't kill us when screen is off
-        setForeground(getForegroundInfo())
-
         return try {
             val location = getBestLocation() ?: return Result.retry()
 
@@ -134,13 +102,12 @@ class LocationLoggingWorker(
                 }
             }
 
-            // Schedule the next clock-boundary run regardless of success/retry
             scheduleNext(applicationContext)
             postResult
 
         } catch (e: Exception) {
             e.printStackTrace()
-            scheduleNext(applicationContext)   // keep chain alive even on exception
+            scheduleNext(applicationContext)
             Result.retry()
         }
     }
@@ -162,19 +129,6 @@ class LocationLoggingWorker(
             } catch (e2: Exception) {
                 null
             }
-        }
-    }
-
-    private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "Location Logging",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply { description = "Silent background location logging" }
-            val nm = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE)
-                    as NotificationManager
-            nm.createNotificationChannel(channel)
         }
     }
 }

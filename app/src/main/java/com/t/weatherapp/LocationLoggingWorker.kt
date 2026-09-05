@@ -65,6 +65,9 @@ class LocationLoggingWorker(
 
     @SuppressLint("MissingPermission")
     override suspend fun doWork(): Result {
+        // Schedule next run immediately — chain survives even if this run fails, returns early, or crashes
+        scheduleNext(applicationContext)
+
         return try {
             val location = getBestLocation() ?: return Result.retry()
 
@@ -90,7 +93,7 @@ class LocationLoggingWorker(
                 .post(jsonString.toRequestBody(mediaType))
                 .build()
 
-            val postResult = client.newCall(request).execute().use { resp ->
+            client.newCall(request).execute().use { resp ->
                 when {
                     resp.isSuccessful -> Result.success()
                     resp.code in 300..399 -> {
@@ -107,12 +110,8 @@ class LocationLoggingWorker(
                 }
             }
 
-            scheduleNext(applicationContext)
-            postResult
-
         } catch (e: Exception) {
             e.printStackTrace()
-            scheduleNext(applicationContext)
             Result.retry()
         }
     }

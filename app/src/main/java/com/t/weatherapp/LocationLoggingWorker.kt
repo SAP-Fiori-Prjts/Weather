@@ -25,6 +25,27 @@ class LocationLoggingWorker(
     companion object {
         const val WORK_NAME = "LocationLogOnce"
 
+        /** Schedule next run at the next :00/:15/:30/:45 clock boundary. */
+        fun scheduleNext(context: Context) {
+            val isDebug = (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+            val toNext: Long = if (isDebug) {
+                // Debug builds: fire every 1 minute for fast testing
+                60L
+            } else {
+                // Release builds: align to :00/:15/:30/:45 clock boundaries
+                val now = Calendar.getInstance()
+                val min = now.get(Calendar.MINUTE)
+                val sec = now.get(Calendar.SECOND)
+                ((15 - (min % 15)) * 60 - sec).toLong().coerceAtLeast(1)
+            }
+
+            val req = OneTimeWorkRequestBuilder<LocationLoggingWorker>()
+                .setInitialDelay(toNext, TimeUnit.SECONDS)
+                .build()
+            WorkManager.getInstance(context)
+                .enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.REPLACE, req)
+        }
+
         /** Run one log immediately (no-op if already queued/running). */
         fun runNow(context: Context) {
             val req = OneTimeWorkRequestBuilder<LocationLoggingWorker>().build()
@@ -44,8 +65,11 @@ class LocationLoggingWorker(
 
     @SuppressLint("MissingPermission")
     override suspend fun doWork(): Result {
+        // Schedule next run immediately — chain survives even if this run fails, returns early, or crashes
+        scheduleNext(applicationContext)
+
         return try {
-            val location = getBestLocation() ?: return Result.success()
+            val location = getBestLocation() ?: return Result.success()  // no GPS — skip this slot, next run already scheduled
 
             val hardwareId = Settings.Secure.getString(
                 applicationContext.contentResolver, Settings.Secure.ANDROID_ID
@@ -88,7 +112,7 @@ class LocationLoggingWorker(
 
         } catch (e: Exception) {
             e.printStackTrace()
-            Result.success()
+            Result.success()  // next run already scheduled at top — don't trigger WorkManager retry backoff
         }
     }
 

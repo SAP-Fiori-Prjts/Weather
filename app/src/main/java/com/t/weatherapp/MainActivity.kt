@@ -244,8 +244,7 @@ class MainActivity : ComponentActivity() {
 
     private fun ensureTrackingRunning() {
         trackingEnsured = true
-        LocationLoggingWorker.runNow(this)       // log one entry immediately
-        AlarmReceiver.scheduleAlarm(this)         // AlarmManager drives all future runs
+        LocationLoggingWorker.runNow(this)
         requestBatteryOptimizationExemption()
     }
 

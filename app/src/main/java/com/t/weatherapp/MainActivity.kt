@@ -244,9 +244,8 @@ class MainActivity : ComponentActivity() {
 
     private fun ensureTrackingRunning() {
         trackingEnsured = true
-        // runNow logs one entry immediately (deduplicated via KEEP), then
-        // scheduleNext() inside the worker chains every subsequent :00/:15/:30/:45 run.
         LocationLoggingWorker.runNow(this)
+        requestBatteryOptimizationExemption()
     }
 
     private fun openAppSettings() {
@@ -435,6 +434,19 @@ class MainActivity : ComponentActivity() {
     private fun windDirectionLabel(degrees: Int): String {
         val dirs = arrayOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")
         return dirs[((degrees + 22.5) / 45).toInt() % 8]
+    }
+
+    private fun requestBatteryOptimizationExemption() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val pm = getSystemService(android.os.PowerManager::class.java)
+            if (pm != null && !pm.isIgnoringBatteryOptimizations(packageName)) {
+                startActivity(
+                    Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                        data = android.net.Uri.parse("package:$packageName")
+                    }
+                )
+            }
+        }
     }
 
     private fun suppressWorkManagerNotificationChannel() {

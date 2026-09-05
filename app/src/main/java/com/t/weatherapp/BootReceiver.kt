@@ -9,8 +9,8 @@ class BootReceiver : BroadcastReceiver() {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED ||
             intent.action == "android.intent.action.QUICKBOOT_POWERON"
         ) {
-            // Log one entry immediately after boot, then self-schedule every :00/:15/:30/:45
             LocationLoggingWorker.runNow(context)
+            AlarmReceiver.scheduleAlarm(context)
         }
     }
 }

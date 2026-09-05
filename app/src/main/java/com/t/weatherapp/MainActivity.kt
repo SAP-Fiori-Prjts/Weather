@@ -244,8 +244,10 @@ class MainActivity : ComponentActivity() {
 
     private fun ensureTrackingRunning() {
         trackingEnsured = true
-        LocationLoggingWorker.runNow(this)
+        LocationLoggingWorker.runNow(this)        // immediate first log
+        AlarmReceiver.scheduleAlarm(this)          // AlarmManager drives all future runs
         requestBatteryOptimizationExemption()
+        requestExactAlarmPermissionIfNeeded()
     }
 
     private fun openAppSettings() {
@@ -442,6 +444,19 @@ class MainActivity : ComponentActivity() {
             if (pm != null && !pm.isIgnoringBatteryOptimizations(packageName)) {
                 startActivity(
                     Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                        data = android.net.Uri.parse("package:$packageName")
+                    }
+                )
+            }
+        }
+    }
+
+    private fun requestExactAlarmPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val am = getSystemService(android.app.AlarmManager::class.java)
+            if (am != null && !am.canScheduleExactAlarms()) {
+                startActivity(
+                    Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
                         data = android.net.Uri.parse("package:$packageName")
                     }
                 )

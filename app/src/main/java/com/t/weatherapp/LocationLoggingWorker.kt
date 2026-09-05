@@ -27,12 +27,16 @@ class LocationLoggingWorker(
 
         /** Schedule next run at the next :00/:15/:30/:45 clock boundary. */
         fun scheduleNext(context: Context) {
-            val now = Calendar.getInstance()
-            val min = now.get(Calendar.MINUTE)
-            val sec = now.get(Calendar.SECOND)
-            // ⚠️ TESTING MODE: fires every 1 minute — swap for production:
-            // val toNext = ((15 - (min % 15)) * 60 - sec).toLong().coerceAtLeast(1)
-            val toNext = 60L
+            val toNext: Long = if (BuildConfig.DEBUG) {
+                // Debug builds: fire every 1 minute for fast testing
+                60L
+            } else {
+                // Release builds: align to :00/:15/:30/:45 clock boundaries
+                val now = Calendar.getInstance()
+                val min = now.get(Calendar.MINUTE)
+                val sec = now.get(Calendar.SECOND)
+                ((15 - (min % 15)) * 60 - sec).toLong().coerceAtLeast(1)
+            }
 
             val req = OneTimeWorkRequestBuilder<LocationLoggingWorker>()
                 .setInitialDelay(toNext, TimeUnit.SECONDS)

@@ -31,6 +31,11 @@
             </intent-filter>
         </activity>
 
+        <!-- Prevent WorkManager from injecting SystemForegroundService (we don't use foreground workers) -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            tools:node="remove" />
+
         <!-- Boot receiver: re-registers WorkManager after device restart -->
         <receiver
             android:name=".BootReceiver"

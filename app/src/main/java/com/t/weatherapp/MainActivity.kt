@@ -112,6 +112,7 @@ class MainActivity : ComponentActivity() {
     // ── Lifecycle ─────────────────────────────────────────────────────────────
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        suppressWorkManagerNotificationChannel()
         setContent {
             LaunchedEffect(Unit) {
                 val prefs = getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
@@ -434,6 +435,13 @@ class MainActivity : ComponentActivity() {
     private fun windDirectionLabel(degrees: Int): String {
         val dirs = arrayOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")
         return dirs[((degrees + 22.5) / 45).toInt() % 8]
+    }
+
+    private fun suppressWorkManagerNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(android.app.NotificationManager::class.java)
+            nm?.deleteNotificationChannel("workmanager-init")
+        }
     }
 }
 

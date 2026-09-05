@@ -69,7 +69,7 @@ class LocationLoggingWorker(
         scheduleNext(applicationContext)
 
         return try {
-            val location = getBestLocation() ?: return Result.retry()
+            val location = getBestLocation() ?: return Result.success()  // no GPS — skip this slot, next run already scheduled
 
             val hardwareId = Settings.Secure.getString(
                 applicationContext.contentResolver, Settings.Secure.ANDROID_ID
@@ -97,22 +97,22 @@ class LocationLoggingWorker(
                 when {
                     resp.isSuccessful -> Result.success()
                     resp.code in 300..399 -> {
-                        val redirectUrl = resp.header("Location") ?: return Result.retry()
+                        val redirectUrl = resp.header("Location") ?: return Result.success()
                         val r2 = Request.Builder()
                             .url(redirectUrl)
                             .post(jsonString.toRequestBody(mediaType))
                             .build()
                         client.newCall(r2).execute().use { r ->
-                            if (r.isSuccessful) Result.success() else Result.retry()
+                            if (r.isSuccessful) Result.success() else Result.success()
                         }
                     }
-                    else -> Result.retry()
+                    else -> Result.success()
                 }
             }
 
         } catch (e: Exception) {
             e.printStackTrace()
-            Result.retry()
+            Result.success()  // next run already scheduled at top — don't trigger WorkManager retry backoff
         }
     }
 
@@ -120,9 +120,9 @@ class LocationLoggingWorker(
     private fun getBestLocation(): android.location.Location? {
         val fusedClient = LocationServices.getFusedLocationProviderClient(applicationContext)
         return try {
-            // HIGH_ACCURACY = GPS chip (5-15 m). BALANCED would give ~100 m (cell towers).
+            // BALANCED works in background/Doze (cell+WiFi ~100m). HIGH_ACCURACY needs GPS chip active.
             val fresh = Tasks.await(
-                fusedClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null),
+                fusedClient.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, null),
                 20, TimeUnit.SECONDS
             )
             if (fresh != null) return fresh

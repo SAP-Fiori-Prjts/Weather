@@ -27,7 +27,8 @@ class LocationLoggingWorker(
 
         /** Schedule next run at the next :00/:15/:30/:45 clock boundary. */
         fun scheduleNext(context: Context) {
-            val toNext: Long = if (BuildConfig.DEBUG) {
+            val isDebug = (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+            val toNext: Long = if (isDebug) {
                 // Debug builds: fire every 1 minute for fast testing
                 60L
             } else {

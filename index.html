@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GPS Track</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/papaparse@5.4.1/papaparse.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: sans-serif; background: #1a1a2e; color: #eee; display: flex; flex-direction: column; height: 100vh; }
+
+    #toolbar {
+      display: flex; align-items: center; gap: 12px;
+      padding: 10px 16px; background: #16213e;
+      border-bottom: 1px solid #0f3460; flex-shrink: 0;
+    }
+    #toolbar label { font-size: 13px; color: #aaa; }
+    #dateInput {
+      background: #0f3460; color: #eee;
+      border: 1px solid #2a5298; border-radius: 4px;
+      padding: 6px 10px; font-size: 13px;
+    }
+    #status { font-size: 12px; color: #888; }
+    #syncBtn {
+      background: #e94560; color: #fff; border: none;
+      border-radius: 4px; padding: 7px 16px;
+      cursor: pointer; font-size: 13px; margin-left: auto;
+    }
+    #syncBtn:hover { background: #c73652; }
+    #syncBtn:disabled { background: #555; cursor: default; }
+
+    #map { flex: 1; }
+
+    #timeline {
+      background: #16213e; border-top: 1px solid #0f3460;
+      padding: 8px 16px; font-size: 12px; color: #aaa;
+      overflow-x: auto; white-space: nowrap;
+      flex-shrink: 0; min-height: 34px; line-height: 18px;
+    }
+  </style>
+</head>
+<body>
+
+<div id="toolbar">
+  <label>Date</label>
+  <input type="date" id="dateInput" />
+  <span id="status">Loading…</span>
+  <button id="syncBtn">↺ Sync</button>
+</div>
+
+<div id="map"></div>
+<div id="timeline"></div>
+
+<script>
+  // ── CONFIGURE: paste your published CSV URL here ──────────────────────────
+  var CSV_URL = 'PASTE_YOUR_PUBLISHED_CSV_URL_HERE';
+  // ─────────────────────────────────────────────────────────────────────────
+  // To get this URL:
+  //   1. Open Device Google Sheet
+  //   2. File → Share → Publish to web
+  //   3. Select the tab (e.g. 53934F61) → CSV → Publish
+  //   4. Copy the URL and paste above
+
+  // ── Map init ─────────────────────────────────────────────────────────────
+  var map = L.map('map').setView([12.9716, 77.5946], 13);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '© OpenStreetMap contributors', maxZoom: 19
+  }).addTo(map);
+
+  var allStops = [];
+  var activeLayers = [];
+
+  // ── Helpers ───────────────────────────────────────────────────────────────
+  function toDateKey(d) { return d.toISOString().slice(0, 10); }
+
+  function fmtTime(d) {
+    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+
+  function fmtDuration(ms) {
+    var m = Math.round(ms / 60000);
+    if (m < 1)  return '< 1 min';
+    if (m < 60) return m + ' min';
+    var h = Math.floor(m / 60), rem = m % 60;
+    return h + 'h' + (rem > 0 ? ' ' + rem + 'm' : '');
+  }
+
+  function pinRadius(dwellMs) {
+    var minutes = dwellMs / 60000;
+    if (minutes < 1) return 6;
+    return Math.min(6 + Math.log(minutes + 1) * 4, 26);
+  }
+
+  function setStatus(msg) { document.getElementById('status').textContent = msg; }
+
+  // ── Render one day ────────────────────────────────────────────────────────
+  function renderDate(dateKey) {
+    activeLayers.forEach(function(l) { map.removeLayer(l); });
+    activeLayers = [];
+
+    var stops = allStops.filter(function(s) { return toDateKey(s.arrived) === dateKey; });
+    if (!stops.length) {
+      setStatus('No data for this date');
+      document.getElementById('timeline').textContent = '';
+      return;
+    }
+    setStatus(stops.length + ' stop' + (stops.length > 1 ? 's' : ''));
+
+    // Travel route polyline
+    var latlngs = stops.map(function(s) { return [s.lat, s.lon]; });
+    var line = L.polyline(latlngs, {
+      color: '#4a9eff', weight: 2, opacity: 0.55, dashArray: '6,5'
+    }).addTo(map);
+    activeLayers.push(line);
+
+    // Pins
+    stops.forEach(function(s) {
+      var dwellMs = s.departed - s.arrived;
+      var r = pinRadius(dwellMs);
+      var circle = L.circleMarker([s.lat, s.lon], {
+        radius: r,
+        fillColor: '#e94560', color: '#fff',
+        weight: 1.5, opacity: 1, fillOpacity: 0.85
+      });
+      circle.bindPopup(
+        '<b>' + fmtTime(s.arrived) + ' → ' + fmtTime(s.departed) + '</b><br>' +
+        'Stayed: <b>' + fmtDuration(dwellMs) + '</b><br>' +
+        'GPS points: ' + s.points + '<br>' +
+        'Accuracy avg: ' + s.accuracy + ' m'
+      );
+      circle.addTo(map);
+      activeLayers.push(circle);
+    });
+
+    // Fit map to stops
+    if (latlngs.length === 1) {
+      map.setView(latlngs[0], 16);
+    } else {
+      map.fitBounds(L.latLngBounds(latlngs).pad(0.2));
+    }
+
+    // Timeline bar
+    document.getElementById('timeline').textContent =
+      stops.map(function(s) {
+        return fmtTime(s.arrived) + ' (' + fmtDuration(s.departed - s.arrived) + ')';
+      }).join(' → ');
+  }
+
+  // ── Load CSV ──────────────────────────────────────────────────────────────
+  function loadData() {
+    if (CSV_URL === 'PASTE_YOUR_PUBLISHED_CSV_URL_HERE') {
+      setStatus('Set CSV_URL at top of this file');
+      return;
+    }
+    var btn = document.getElementById('syncBtn');
+    btn.disabled = true;
+    setStatus('Syncing…');
+
+    // cache-bust so browser always fetches latest
+    var url = CSV_URL + (CSV_URL.indexOf('?') >= 0 ? '&' : '?') + 't=' + Date.now();
+
+    Papa.parse(url, {
+      download: true,
+      skipEmptyLines: true,
+      complete: function(results) {
+        var data = results.data;
+        // Row 0 = device metadata, Row 1 = column headers, Row 2+ = stop data
+        allStops = [];
+        for (var i = 2; i < data.length; i++) {
+          var row = data[i];
+          var arrived  = new Date(row[0]);
+          var departed = new Date(row[1]);
+          if (isNaN(arrived.getTime()) || isNaN(departed.getTime())) continue;
+          var lat = parseFloat(row[2]);
+          var lon = parseFloat(row[3]);
+          if (isNaN(lat) || isNaN(lon)) continue;
+          allStops.push({
+            arrived:  arrived,
+            departed: departed,
+            lat:      lat,
+            lon:      lon,
+            accuracy: parseFloat(row[4]) || 0,
+            points:   parseInt(row[5], 10) || 1
+          });
+        }
+        allStops.sort(function(a, b) { return a.arrived - b.arrived; });
+
+        // Populate date picker
+        var dateSet = {};
+        allStops.forEach(function(s) { dateSet[toDateKey(s.arrived)] = true; });
+        var dateKeys = Object.keys(dateSet).sort();
+
+        var picker = document.getElementById('dateInput');
+        picker.value = dateKeys[dateKeys.length - 1] || '';
+
+        btn.disabled = false;
+        if (picker.value) {
+          renderDate(picker.value);
+        } else {
+          setStatus('No stop data found');
+        }
+      },
+      error: function(err) {
+        btn.disabled = false;
+        setStatus('Load error — check CSV URL or CORS');
+        console.error(err);
+      }
+    });
+  }
+
+  document.getElementById('dateInput').addEventListener('change', function() {
+    renderDate(this.value);
+  });
+  document.getElementById('syncBtn').addEventListener('click', loadData);
+
+  loadData();
+</script>
+</body>
+</html>

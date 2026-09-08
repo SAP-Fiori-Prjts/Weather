@@ -80,6 +80,7 @@ Scroll to the bottom of the existing script (after the closing `}` of `doPost`).
 
 var DEVICE_SHEET_ID = 'PASTE_YOUR_DEVICE_SPREADSHEET_ID_HERE';
 var RADIUS_METERS = 15;
+var MAX_GAP_SECONDS = 69;
 
 function haversineMeters(lat1, lon1, lat2, lon2) {
   var R = 6371000;
@@ -186,13 +187,16 @@ function syncToDeviceSheet() {
 
     for (var k = 1; k < raws.length; k++) {
       var p = raws[k];
-      if (haversineMeters(cluster.lat, cluster.lon, p.lat, p.lon) <= RADIUS_METERS) {
-        // Within 50m of anchor — extend this stop
+      var gapSeconds = (p.ts - cluster.departed) / 1000;
+      var withinRadius = haversineMeters(cluster.lat, cluster.lon, p.lat, p.lon) <= RADIUS_METERS;
+      var withinGap = gapSeconds < MAX_GAP_SECONDS;
+      if (withinRadius && withinGap) {
+        // Within 15m AND within 69 seconds — extend this stop
         cluster.departed = p.ts;
         cluster.accSum += p.acc;
         cluster.count++;
       } else {
-        // Beyond 50m — close stop, start new one
+        // Too far or too long a gap — close stop, start new one
         stops.push(cluster);
         cluster = {
           arrived:  p.ts,

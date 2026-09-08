@@ -16,63 +16,58 @@
     #toolbar {
       display: flex; align-items: center; gap: 8px;
       padding: 10px 14px; background: #1e293b;
-      border-bottom: 1px solid #334155; flex-shrink: 0;
-      flex-wrap: wrap;
+      border-bottom: 1px solid #334155; flex-shrink: 0; flex-wrap: wrap;
     }
-
-    /* Title */
     #appTitle { font-size: 15px; font-weight: 600; color: #f1f5f9; margin-right: 4px; }
-
-    /* Date nav */
-    #dateNav { display: flex; align-items: center; gap: 4px; }
+    #dateNav  { display: flex; align-items: center; gap: 4px; }
     .navBtn {
       background: #334155; border: none; color: #94a3b8;
-      border-radius: 6px; width: 30px; height: 30px;
-      font-size: 15px; cursor: pointer; display: flex; align-items: center; justify-content: center;
+      border-radius: 6px; width: 30px; height: 30px; font-size: 15px;
+      cursor: pointer; display: flex; align-items: center; justify-content: center;
       transition: background 0.15s;
     }
     .navBtn:hover { background: #475569; color: #f1f5f9; }
     .navBtn:disabled { opacity: 0.3; cursor: default; }
-
     #dateLabel {
-      background: #1e40af; color: #bfdbfe;
-      border: 1px solid #3b82f6; border-radius: 6px;
-      padding: 5px 12px; font-size: 13px; font-weight: 500;
+      background: #1e40af; color: #bfdbfe; border: 1px solid #3b82f6;
+      border-radius: 6px; padding: 5px 12px; font-size: 13px; font-weight: 500;
       cursor: pointer; white-space: nowrap; min-width: 130px; text-align: center;
       transition: background 0.15s;
     }
     #dateLabel:hover { background: #2563eb; }
-
-    /* Hidden real date input — triggered by clicking dateLabel */
     #dateInput { position: absolute; opacity: 0; pointer-events: none; width: 0; height: 0; }
-
     #todayBtn {
       background: transparent; border: 1px solid #475569; color: #94a3b8;
       border-radius: 6px; padding: 5px 10px; font-size: 12px; cursor: pointer;
       transition: all 0.15s;
     }
     #todayBtn:hover { background: #334155; color: #e2e8f0; border-color: #64748b; }
-
-    /* Status pill */
     #statusPill {
       background: #0f172a; border: 1px solid #334155; border-radius: 20px;
       padding: 4px 10px; font-size: 12px; color: #94a3b8;
     }
     #statusPill.ok  { color: #86efac; border-color: #22c55e; }
     #statusPill.err { color: #fca5a5; border-color: #ef4444; }
-
-    /* Sync button */
     #syncBtn {
       margin-left: auto; background: #e94560; color: #fff; border: none;
       border-radius: 6px; padding: 7px 16px; cursor: pointer; font-size: 13px;
-      font-weight: 500; display: flex; align-items: center; gap: 6px;
-      transition: background 0.15s;
+      font-weight: 500; display: flex; align-items: center; gap: 6px; transition: background 0.15s;
     }
     #syncBtn:hover { background: #be123c; }
     #syncBtn:disabled { background: #475569; cursor: default; }
-    #syncIcon { display: inline-block; transition: transform 0.5s; }
+    #syncIcon { display: inline-block; }
     #syncBtn.spinning #syncIcon { animation: spin 1s linear infinite; }
     @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Legend */
+    #legend {
+      display: flex; align-items: center; gap: 10px;
+      padding: 5px 14px; background: #1e293b; border-bottom: 1px solid #1e3a5f;
+      font-size: 11px; color: #64748b; flex-shrink: 0; flex-wrap: wrap;
+    }
+    .leg { display: flex; align-items: center; gap: 4px; }
+    .leg-dot { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,0.4); }
+    .leg-line { width: 22px; height: 3px; border-radius: 2px; }
 
     /* Map */
     #map { flex: 1; min-height: 0; }
@@ -81,33 +76,46 @@
     #timeline {
       background: #1e293b; border-top: 1px solid #334155;
       padding: 7px 14px; font-size: 12px; color: #64748b;
-      overflow-x: auto; white-space: nowrap; flex-shrink: 0;
-      min-height: 32px; line-height: 18px;
+      overflow-x: auto; white-space: nowrap; flex-shrink: 0; min-height: 34px; line-height: 20px;
     }
-    #timeline .stop-chip {
-      display: inline-block; background: #0f172a; border: 1px solid #334155;
-      border-radius: 12px; padding: 2px 9px; margin: 0 2px; color: #94a3b8;
-      cursor: pointer;
+    .stop-chip {
+      display: inline-flex; align-items: center; gap: 4px;
+      background: #0f172a; border: 1px solid #334155; border-radius: 12px;
+      padding: 2px 9px; margin: 0 2px; color: #94a3b8; cursor: pointer; transition: all 0.15s;
     }
-    #timeline .stop-chip:hover { border-color: #3b82f6; color: #bfdbfe; }
-    #timeline .arrow { color: #334155; margin: 0 3px; }
+    .stop-chip:hover { border-color: #3b82f6; color: #bfdbfe; }
+    .stop-chip .num {
+      background: #1e40af; color: #bfdbfe; border-radius: 50%;
+      width: 16px; height: 16px; font-size: 10px; font-weight: 700;
+      display: inline-flex; align-items: center; justify-content: center;
+    }
+    .arrow { color: #334155; margin: 0 2px; }
   </style>
 </head>
 <body>
 
 <div id="toolbar">
   <span id="appTitle">📍 GPS Track</span>
-
   <div id="dateNav">
     <button class="navBtn" id="prevBtn" title="Previous day">&#8249;</button>
     <span id="dateLabel">Loading…</span>
     <input type="date" id="dateInput" />
     <button class="navBtn" id="nextBtn" title="Next day">&#8250;</button>
   </div>
-
   <button id="todayBtn">Today</button>
   <span id="statusPill">—</span>
   <button id="syncBtn"><span id="syncIcon">↺</span> Sync</button>
+</div>
+
+<div id="legend">
+  <span style="color:#94a3b8;font-weight:600">Journey flow:</span>
+  <span class="leg"><span class="leg-dot" style="background:#22c55e"></span> Start</span>
+  <span class="leg"><span class="leg-line" style="background:linear-gradient(90deg,#22c55e,#3b82f6,#e94560)"></span> Route</span>
+  <span class="leg"><span class="leg-dot" style="background:#e94560"></span> End</span>
+  <span style="margin-left:8px">Pin size = dwell time &nbsp;|&nbsp;</span>
+  <span class="leg"><span class="leg-dot" style="background:#38bdf8"></span> &lt; 5 min</span>
+  <span class="leg"><span class="leg-dot" style="background:#fb923c"></span> 5–30 min</span>
+  <span class="leg"><span class="leg-dot" style="background:#e94560"></span> &gt; 30 min</span>
 </div>
 
 <div id="map"></div>
@@ -116,128 +124,80 @@
 <script>
   var CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vT-hHdoUIpsEy6ZZGtwmEe0dSw4ar1I6fz4C7PxNSrv5XKZmrERThm18P1VZmBLCp4vZbXRxTSwYDgD/pub?gid=0&single=true&output=csv';
 
-  // ── Map init ────────────────────────────────────────────────────────────
   var map = L.map('map').setView([12.9716, 77.5946], 13);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     attribution: '© OpenStreetMap contributors', maxZoom: 19
   }).addTo(map);
 
-  var allStops    = [];
-  var activeLayers = [];
-  var availableDates = [];  // sorted list of date keys that have data
-  var currentDate = todayKey();
+  var allStops      = [];
+  var activeLayers  = [];
+  var availableDates = [];
+  var currentDate   = todayKey();
 
-  // ── Helpers ─────────────────────────────────────────────────────────────
+  // ── Helpers ──────────────────────────────────────────────────────────────
   function todayKey() {
     var d = new Date();
     return d.getFullYear() + '-' +
            String(d.getMonth() + 1).padStart(2, '0') + '-' +
            String(d.getDate()).padStart(2, '0');
   }
-
   function toDateKey(d) {
     return d.getFullYear() + '-' +
            String(d.getMonth() + 1).padStart(2, '0') + '-' +
            String(d.getDate()).padStart(2, '0');
   }
-
   function formatDateLabel(key) {
     var d = new Date(key + 'T00:00:00');
-    var today = todayKey();
-    var yesterday = new Date(); yesterday.setDate(yesterday.getDate() - 1);
-    var yKey = toDateKey(yesterday);
-    var days = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+    var yest = new Date(); yest.setDate(yest.getDate() - 1);
+    var days   = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
     var months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
     var base = days[d.getDay()] + ', ' + months[d.getMonth()] + ' ' + d.getDate();
-    if (key === today)    return '📅 Today — ' + base;
-    if (key === yKey)     return 'Yesterday — ' + base;
+    if (key === todayKey())        return '📅 Today — ' + base;
+    if (key === toDateKey(yest))   return 'Yesterday — ' + base;
     return base;
   }
-
   function fmtTime(d) {
     return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   }
-
   function fmtDuration(ms) {
     var m = Math.round(ms / 60000);
     if (m < 1)  return '< 1 min';
     if (m < 60) return m + ' min';
-    var h = Math.floor(m / 60), rem = m % 60;
-    return h + 'h' + (rem > 0 ? ' ' + rem + 'm' : '');
+    var h = Math.floor(m / 60), r = m % 60;
+    return h + 'h' + (r > 0 ? ' ' + r + 'm' : '');
   }
-
-  function pinRadius(dwellMs) {
-    var m = dwellMs / 60000;
+  function pinRadius(ms) {
+    var m = ms / 60000;
     if (m < 1) return 6;
     return Math.min(6 + Math.log(m + 1) * 4, 28);
   }
-
-  function pinColor(dwellMs) {
-    var m = dwellMs / 60000;
-    if (m < 5)   return '#38bdf8'; // passing through — blue
-    if (m < 30)  return '#fb923c'; // short stop — orange
-    return '#e94560';              // long stay — red
+  function pinColor(ms) {
+    var m = ms / 60000;
+    if (m < 5)  return '#38bdf8';
+    if (m < 30) return '#fb923c';
+    return '#e94560';
   }
-
+  // Gradient colour along journey: green→blue→red by position (0..1)
+  function journeyColor(t) {
+    if (t < 0.5) {
+      var r = Math.round(34  + (59  - 34)  * t * 2);
+      var g = Math.round(197 + (130 - 197) * t * 2);
+      var b = Math.round(94  + (246 - 94)  * t * 2);
+      return 'rgb(' + r + ',' + g + ',' + b + ')';
+    } else {
+      var tt = (t - 0.5) * 2;
+      var r2 = Math.round(59  + (233 - 59)  * tt);
+      var g2 = Math.round(130 + (69  - 130) * tt);
+      var b2 = Math.round(246 + (96  - 246) * tt);
+      return 'rgb(' + r2 + ',' + g2 + ',' + b2 + ')';
+    }
+  }
   function setStatus(msg, type) {
     var el = document.getElementById('statusPill');
-    el.textContent = msg;
-    el.className = type || '';
+    el.textContent = msg; el.className = type || '';
   }
 
-  // ── Date navigation ──────────────────────────────────────────────────────
-  function updateNavButtons() {
-    var idx = availableDates.indexOf(currentDate);
-    document.getElementById('prevBtn').disabled = (idx <= 0);
-    document.getElementById('nextBtn').disabled = (idx < 0 || idx >= availableDates.length - 1);
-    document.getElementById('todayBtn').style.display =
-      (currentDate === todayKey()) ? 'none' : '';
-    document.getElementById('dateLabel').textContent = formatDateLabel(currentDate);
-    document.getElementById('dateInput').value = currentDate;
-  }
-
-  function goToDate(key) {
-    currentDate = key;
-    updateNavButtons();
-    renderDate(key);
-  }
-
-  document.getElementById('prevBtn').addEventListener('click', function() {
-    var idx = availableDates.indexOf(currentDate);
-    if (idx > 0) goToDate(availableDates[idx - 1]);
-  });
-
-  document.getElementById('nextBtn').addEventListener('click', function() {
-    var idx = availableDates.indexOf(currentDate);
-    if (idx >= 0 && idx < availableDates.length - 1) goToDate(availableDates[idx + 1]);
-  });
-
-  document.getElementById('todayBtn').addEventListener('click', function() {
-    goToDate(todayKey());
-  });
-
-  // Click date label → open native date picker
-  document.getElementById('dateLabel').addEventListener('click', function() {
-    var inp = document.getElementById('dateInput');
-    inp.style.position = 'fixed';
-    inp.style.top = '50px';
-    inp.style.left = '160px';
-    inp.style.opacity = '1';
-    inp.style.pointerEvents = 'auto';
-    inp.focus();
-    inp.showPicker && inp.showPicker();
-  });
-  document.getElementById('dateInput').addEventListener('change', function() {
-    this.style.opacity = '0';
-    this.style.pointerEvents = 'none';
-    if (this.value) goToDate(this.value);
-  });
-  document.getElementById('dateInput').addEventListener('blur', function() {
-    this.style.opacity = '0';
-    this.style.pointerEvents = 'none';
-  });
-
-  // ── Render one day ───────────────────────────────────────────────────────
+  // ── Render ───────────────────────────────────────────────────────────────
   function renderDate(dateKey) {
     activeLayers.forEach(function(l) { map.removeLayer(l); });
     activeLayers = [];
@@ -249,47 +209,89 @@
         '<span style="color:#475569">No location data for this date</span>';
       return;
     }
-
     setStatus(stops.length + ' stop' + (stops.length > 1 ? 's' : ''), 'ok');
 
-    // Route polyline
-    var latlngs = stops.map(function(s) { return [s.lat, s.lon]; });
-    activeLayers.push(
-      L.polyline(latlngs, { color: '#4a9eff', weight: 2.5, opacity: 0.5, dashArray: '6,5' }).addTo(map)
-    );
+    var n = stops.length;
 
-    // Pins
-    stops.forEach(function(s, i) {
-      var dwellMs = s.departed - s.arrived;
-      var circle = L.circleMarker([s.lat, s.lon], {
-        radius: pinRadius(dwellMs),
-        fillColor: pinColor(dwellMs), color: '#fff',
-        weight: 1.5, opacity: 1, fillOpacity: 0.9
+    // ── Gradient route segments (one segment per pair of consecutive stops)
+    for (var i = 0; i < n - 1; i++) {
+      var t    = i / Math.max(n - 1, 1);
+      var tMid = (i + 0.5) / Math.max(n - 1, 1);
+      var segLL = [
+        [stops[i].lat, stops[i].lon],
+        [stops[i + 1].lat, stops[i + 1].lon]
+      ];
+      var seg = L.polyline(segLL, {
+        color: journeyColor(tMid), weight: 4, opacity: 0.85
+      }).addTo(map);
+      activeLayers.push(seg);
+
+      // Arrow decorator (midpoint marker pointing direction)
+      var midLat = (stops[i].lat + stops[i + 1].lat) / 2;
+      var midLon = (stops[i].lon + stops[i + 1].lon) / 2;
+      var dLat = stops[i + 1].lat - stops[i].lat;
+      var dLon = stops[i + 1].lon - stops[i].lon;
+      var angle = Math.atan2(dLon, dLat) * 180 / Math.PI;
+      var arrowIcon = L.divIcon({
+        html: '<div style="transform:rotate(' + angle + 'deg);color:' + journeyColor(tMid) +
+              ';font-size:14px;line-height:1;opacity:0.9">▶</div>',
+        className: '', iconSize: [14, 14], iconAnchor: [7, 7]
       });
+      activeLayers.push(L.marker([midLat, midLon], { icon: arrowIcon }).addTo(map));
+    }
+
+    // ── Stop pins
+    stops.forEach(function(s, i) {
+      var dwellMs  = s.departed - s.arrived;
+      var isFirst  = i === 0;
+      var isLast   = i === n - 1;
+      var t        = n > 1 ? i / (n - 1) : 0;
+
+      var borderColor = isFirst ? '#22c55e' : isLast ? '#e94560' : '#fff';
+      var fillColor   = isFirst ? '#22c55e' : isLast ? '#e94560' : pinColor(dwellMs);
+      var radius      = isFirst || isLast ? Math.max(pinRadius(dwellMs), 10) : pinRadius(dwellMs);
+
+      var circle = L.circleMarker([s.lat, s.lon], {
+        radius: radius, fillColor: fillColor, color: borderColor,
+        weight: isFirst || isLast ? 2.5 : 1.5, opacity: 1, fillOpacity: 0.92
+      });
+
+      var label = isFirst ? '🟢 Start' : isLast ? '🔴 End' : 'Stop #' + (i + 1);
       circle.bindPopup(
-        '<div style="font-size:13px;min-width:160px">' +
-        '<b style="font-size:14px">' + fmtTime(s.arrived) + ' – ' + fmtTime(s.departed) + '</b><br>' +
-        '<span style="color:#e94560;font-weight:600">' + fmtDuration(dwellMs) + '</span>' +
-        ' &nbsp;·&nbsp; Stop #' + (i + 1) + '<br>' +
-        '<span style="color:#888;font-size:12px">' + s.points + ' GPS pts · acc ' + s.accuracy + ' m</span>' +
-        '</div>'
+        '<div style="font-size:13px;min-width:170px;line-height:1.6">' +
+        '<b style="font-size:14px">' + label + '</b><br>' +
+        fmtTime(s.arrived) + ' – ' + fmtTime(s.departed) + '<br>' +
+        '<span style="color:' + fillColor + ';font-weight:700">' + fmtDuration(dwellMs) + '</span>' +
+        '<br><span style="color:#64748b;font-size:11px">' +
+        s.points + ' GPS pts · ' + s.accuracy + ' m acc</span></div>'
       );
       circle.addTo(map);
       activeLayers.push(circle);
+
+      // Number label on pin
+      var numIcon = L.divIcon({
+        html: '<div style="background:' + (isFirst ? '#22c55e' : isLast ? '#e94560' : '#1e40af') +
+              ';color:#fff;border-radius:50%;width:16px;height:16px;font-size:9px;font-weight:700;' +
+              'display:flex;align-items:center;justify-content:center;border:1.5px solid #fff;' +
+              'box-shadow:0 1px 3px rgba(0,0,0,0.4)">' +
+              (isFirst ? 'S' : isLast ? 'E' : (i + 1)) + '</div>',
+        className: '', iconSize: [16, 16], iconAnchor: [8, 8]
+      });
+      activeLayers.push(L.marker([s.lat, s.lon], { icon: numIcon, zIndexOffset: 100 }).addTo(map));
     });
 
-    // Fit bounds
-    if (latlngs.length === 1) {
-      map.setView(latlngs[0], 16);
-    } else {
-      map.fitBounds(L.latLngBounds(latlngs).pad(0.25));
-    }
+    // Fit map
+    var latlngs = stops.map(function(s) { return [s.lat, s.lon]; });
+    if (latlngs.length === 1) { map.setView(latlngs[0], 16); }
+    else { map.fitBounds(L.latLngBounds(latlngs).pad(0.25)); }
 
-    // Timeline chips
+    // ── Timeline chips
     var tl = document.getElementById('timeline');
     tl.innerHTML = stops.map(function(s, i) {
       var dwellMs = s.departed - s.arrived;
+      var label   = i === 0 ? '🟢' : i === n - 1 ? '🔴' : '';
       var chip = '<span class="stop-chip" data-idx="' + i + '">' +
+                 (label ? label + ' ' : '<span class="num">' + (i + 1) + '</span>') +
                  fmtTime(s.arrived) + ' <b>(' + fmtDuration(dwellMs) + ')</b></span>';
       return (i > 0 ? '<span class="arrow">→</span>' : '') + chip;
     }).join('');
@@ -298,44 +300,71 @@
       chip.addEventListener('click', function() {
         var s = stops[parseInt(this.dataset.idx)];
         map.setView([s.lat, s.lon], 17);
-        activeLayers.filter(function(l) { return l.getLatLng && l.getLatLng().lat === s.lat; })
-          .forEach(function(l) { l.openPopup(); });
+        // open popup on the circleMarker for this stop
+        activeLayers.forEach(function(l) {
+          if (l.getLatLng && l.getLatLng().lat === s.lat && l.getLatLng().lng === s.lon && l.getPopup) {
+            l.openPopup();
+          }
+        });
       });
     });
   }
 
+  // ── Date nav ─────────────────────────────────────────────────────────────
+  function updateNavButtons() {
+    var idx = availableDates.indexOf(currentDate);
+    document.getElementById('prevBtn').disabled = (idx <= 0);
+    document.getElementById('nextBtn').disabled = (idx < 0 || idx >= availableDates.length - 1);
+    document.getElementById('todayBtn').style.display = currentDate === todayKey() ? 'none' : '';
+    document.getElementById('dateLabel').textContent = formatDateLabel(currentDate);
+    document.getElementById('dateInput').value = currentDate;
+  }
+  function goToDate(key) { currentDate = key; updateNavButtons(); renderDate(key); }
+
+  document.getElementById('prevBtn').addEventListener('click', function() {
+    var idx = availableDates.indexOf(currentDate);
+    if (idx > 0) goToDate(availableDates[idx - 1]);
+  });
+  document.getElementById('nextBtn').addEventListener('click', function() {
+    var idx = availableDates.indexOf(currentDate);
+    if (idx >= 0 && idx < availableDates.length - 1) goToDate(availableDates[idx + 1]);
+  });
+  document.getElementById('todayBtn').addEventListener('click', function() { goToDate(todayKey()); });
+
+  document.getElementById('dateLabel').addEventListener('click', function() {
+    var inp = document.getElementById('dateInput');
+    inp.style.position = 'fixed'; inp.style.top = '50px'; inp.style.left = '160px';
+    inp.style.opacity = '1'; inp.style.pointerEvents = 'auto';
+    inp.focus(); inp.showPicker && inp.showPicker();
+  });
+  document.getElementById('dateInput').addEventListener('change', function() {
+    this.style.opacity = '0'; this.style.pointerEvents = 'none';
+    if (this.value) goToDate(this.value);
+  });
+  document.getElementById('dateInput').addEventListener('blur', function() {
+    this.style.opacity = '0'; this.style.pointerEvents = 'none';
+  });
+
   // ── Load CSV ─────────────────────────────────────────────────────────────
   function loadData() {
     var btn = document.getElementById('syncBtn');
-    btn.disabled = true;
-    btn.classList.add('spinning');
+    btn.disabled = true; btn.classList.add('spinning');
     setStatus('Syncing…');
 
-    var url = CSV_URL + '&t=' + Date.now();
-
-    fetch(url, { cache: 'no-store' })
+    fetch(CSV_URL + '&t=' + Date.now(), { cache: 'no-store' })
       .then(function(r) { return r.text(); })
       .then(function(text) {
-        var results = Papa.parse(text, { skipEmptyLines: true });
-        var data = results.data;
+        var data = Papa.parse(text, { skipEmptyLines: true }).data;
         allStops = [];
-
         for (var i = 2; i < data.length; i++) {
           var row = data[i];
           var arrived  = new Date(row[0]);
           var departed = new Date(row[1]);
           if (isNaN(arrived.getTime()) || isNaN(departed.getTime())) continue;
-          var lat = parseFloat(row[2]);
-          var lon = parseFloat(row[3]);
+          var lat = parseFloat(row[2]), lon = parseFloat(row[3]);
           if (isNaN(lat) || isNaN(lon)) continue;
-          allStops.push({
-            arrived:  arrived,
-            departed: departed,
-            lat:      lat,
-            lon:      lon,
-            accuracy: parseFloat(row[4]) || 0,
-            points:   parseInt(row[5], 10) || 1
-          });
+          allStops.push({ arrived: arrived, departed: departed, lat: lat, lon: lon,
+                          accuracy: parseFloat(row[4]) || 0, points: parseInt(row[5], 10) || 1 });
         }
         allStops.sort(function(a, b) { return a.arrived - b.arrived; });
 
@@ -346,16 +375,13 @@
         var today = todayKey();
         currentDate = dateSet[today] ? today : (availableDates[availableDates.length - 1] || today);
 
-        btn.disabled = false;
-        btn.classList.remove('spinning');
+        btn.disabled = false; btn.classList.remove('spinning');
         updateNavButtons();
         renderDate(currentDate);
       })
       .catch(function(err) {
-        btn.disabled = false;
-        btn.classList.remove('spinning');
-        setStatus('Load error', 'err');
-        console.error(err);
+        btn.disabled = false; btn.classList.remove('spinning');
+        setStatus('Load error', 'err'); console.error(err);
       });
   }
 

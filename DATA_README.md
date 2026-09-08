@@ -132,7 +132,7 @@ function syncToDeviceSheet() {
 
   var deviceSS = SpreadsheetApp.openById(DEVICE_SHEET_ID);
 
-  // Group all raw rows by device token
+  // Group all raw rows by device token; store rowIndex for later deletion
   var byToken = {};
   for (var j = 2; j < rows.length; j++) {
     var ts = new Date(rows[j][0]);
@@ -145,11 +145,13 @@ function syncToDeviceSheet() {
       lat:      rows[j][1],
       lon:      rows[j][2],
       acc:      rows[j][4],
-      deviceId: rows[j][3]
+      deviceId: rows[j][3],
+      rowIndex: j + 1  // 1-based row number in main sheet
     });
   }
 
   var totalStops = 0;
+  var rowsToDelete = [];  // main-sheet rows that are safe to delete after a successful write
 
   for (var t in byToken) {
     var tab = getOrCreateTab(deviceSS, t);
@@ -159,7 +161,7 @@ function syncToDeviceSheet() {
     var lastWritten = getLastDataRow(tab);
     var reprocessFrom = null;
     if (lastWritten) {
-      reprocessFrom = new Date(lastWritten.data[0]); // Arrived time of last row
+      reprocessFrom = new Date(lastWritten.data[0]);
       tab.deleteRow(lastWritten.rowIndex);
       Logger.log('Reprocessing ' + t + ' from: ' + reprocessFrom);
     }
@@ -167,13 +169,12 @@ function syncToDeviceSheet() {
     // Sort ascending by timestamp
     var raws = byToken[t].sort(function(a, b) { return a.ts - b.ts; });
 
-    // Only process rows from reprocessFrom onwards
     if (reprocessFrom) {
       raws = raws.filter(function(p) { return p.ts >= reprocessFrom; });
     }
     if (!raws.length) { Logger.log('No new rows for: ' + t); continue; }
 
-    // Cluster by 50m radius anchored to the FIRST point of each cluster
+    // Cluster: 15m radius AND 120s gap AND same calendar day
     var stops = [];
     var cluster = {
       arrived:  raws[0].ts,
@@ -190,13 +191,12 @@ function syncToDeviceSheet() {
       var gapSeconds = (p.ts - cluster.departed) / 1000;
       var withinRadius = haversineMeters(cluster.lat, cluster.lon, p.lat, p.lon) <= RADIUS_METERS;
       var withinGap = gapSeconds < MAX_GAP_SECONDS;
-      if (withinRadius && withinGap) {
-        // Within 15m AND within 69 seconds — extend this stop
+      var sameDay = p.ts.toDateString() === cluster.departed.toDateString();
+      if (withinRadius && withinGap && sameDay) {
         cluster.departed = p.ts;
         cluster.accSum += p.acc;
         cluster.count++;
       } else {
-        // Too far or too long a gap — close stop, start new one
         stops.push(cluster);
         cluster = {
           arrived:  p.ts,
@@ -211,25 +211,54 @@ function syncToDeviceSheet() {
     }
     stops.push(cluster); // final open stop
 
-    for (var s = 0; s < stops.length; s++) {
-      var st = stops[s];
-      var rowData = [
-        st.arrived,
-        st.departed,
-        st.lat,
-        st.lon,
-        Math.round((st.accSum / st.count) * 10) / 10,
-        st.count
-      ];
-      if (isOthers) rowData.push(st.deviceId);
-      tab.appendRow(rowData);
-      totalStops++;
-    }
+    // Write to device sheet — only queue rows for deletion if write succeeds
+    try {
+      for (var s = 0; s < stops.length; s++) {
+        var st = stops[s];
+        var rowData = [
+          st.arrived,
+          st.departed,
+          st.lat,
+          st.lon,
+          Math.round((st.accSum / st.count) * 10) / 10,
+          st.count
+        ];
+        if (isOthers) rowData.push(st.deviceId);
+        tab.appendRow(rowData);
+        totalStops++;
+      }
 
-    Logger.log('Tab ' + t + ': wrote ' + stops.length + ' stops');
+      // Queue rows for deletion from main sheet.
+      // Rows belonging to the last (open) stop are kept — they'll be reprocessed next sync.
+      var lastStopArrived = stops[stops.length - 1].arrived;
+      var deletedCount = 0;
+      for (var r = 0; r < raws.length; r++) {
+        if (raws[r].ts < lastStopArrived) {
+          rowsToDelete.push(raws[r].rowIndex);
+          deletedCount++;
+        }
+      }
+      Logger.log('Tab ' + t + ': wrote ' + stops.length + ' stops, queued ' + deletedCount + ' main-sheet rows for deletion');
+
+    } catch (e) {
+      Logger.log('ERROR writing tab ' + t + ': ' + e.message + ' — skipping deletion for this device');
+    }
   }
 
   Logger.log('Total stops written: ' + totalStops);
+
+  // Delete processed rows from main sheet — bottom-to-top so row indices stay valid
+  if (rowsToDelete.length > 0) {
+    rowsToDelete.sort(function(a, b) { return b - a; });
+    try {
+      for (var d = 0; d < rowsToDelete.length; d++) {
+        mainSheet.deleteRow(rowsToDelete[d]);
+      }
+      Logger.log('Deleted ' + rowsToDelete.length + ' processed rows from main sheet');
+    } catch (e) {
+      Logger.log('ERROR deleting from main sheet: ' + e.message + ' — no rows deleted');
+    }
+  }
 }
 
 function createHourlyTrigger() {

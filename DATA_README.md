@@ -1,33 +1,5 @@
 # GPS Track Dashboard — Data Pipeline & Map Web Page
 
-function debugToken() {
-  var mainSheet = SpreadsheetApp.getActiveSpreadsheet().getSheets()[0];
-  var rows = mainSheet.getDataRange().getValues();
-  // Log exact Device_ID from row 2 (first data row)
-  var deviceId = rows[1][3];
-  Logger.log('Device_ID raw value: [' + deviceId + ']');
-  Logger.log('Type: ' + typeof deviceId);
-  
-  // Log what extractToken returns
-  var token = extractToken(deviceId);
-  Logger.log('Extracted token: [' + token + ']');
-  
-  // Log all tabs in device sheet
-  var deviceSS = SpreadsheetApp.openById(DEVICE_SHEET_ID);
-  var sheets = deviceSS.getSheets();
-  for (var i = 0; i < sheets.length; i++) {
-    Logger.log('Tab: [' + sheets[i].getName() + ']');
-  }
-}
-
-
-11:08:07 PM	Notice	Execution started
-11:08:08 PM	Info	Device_ID raw value: []
-11:08:08 PM	Info	Type: string
-11:08:08 PM	Info	Extracted token: [null]
-11:08:08 PM	Info	Tab: [53934F61]
-11:08:08 PM	Info	Tab: [Others]
-11:08:10 PM	Notice	Execution completed
 ## Overview..
 
 The Android Weather App logs GPS coordinates to a **Main Google Sheet** via a Google Apps Script

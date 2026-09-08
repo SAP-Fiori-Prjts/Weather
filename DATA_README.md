@@ -80,7 +80,7 @@ Scroll to the bottom of the existing script (after the closing `}` of `doPost`).
 
 var DEVICE_SHEET_ID = 'PASTE_YOUR_DEVICE_SPREADSHEET_ID_HERE';
 var RADIUS_METERS = 15;
-var MAX_GAP_SECONDS = 69;
+var MAX_GAP_SECONDS = 120;
 
 function haversineMeters(lat1, lon1, lat2, lon2) {
   var R = 6371000;

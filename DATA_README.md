@@ -91,73 +91,100 @@ function haversineMeters(lat1, lon1, lat2, lon2) {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+// Extracts the token from "Samsung SM-G781B (ID: 53934F61)" → "53934F61"
+function extractToken(deviceId) {
+  var match = String(deviceId).match(/\(ID:\s*([^)]+)\)/);
+  return match ? match[1].trim() : null;
+}
+
+// Returns the matching tab by token, or the "Others" tab (created if needed)
+function getOrCreateTab(deviceSS, token) {
+  var sheet = deviceSS.getSheetByName(token);
+  if (sheet) return sheet;
+
+  // No matching tab — route to "Others"
+  var others = deviceSS.getSheetByName('Others');
+  if (!others) {
+    others = deviceSS.insertSheet('Others');
+    others.appendRow(['Arrived','Departed','Latitude','Longitude','Accuracy_avg','Point_Count','Device_Token']);
+  }
+  return others;
+}
+
 function syncToDeviceSheet() {
   var mainSheet = SpreadsheetApp.getActiveSpreadsheet().getSheets()[0];
   var rows = mainSheet.getDataRange().getValues();
   if (rows.length <= 1) return;
 
   var deviceSS = SpreadsheetApp.openById(DEVICE_SHEET_ID);
-  var deviceSheet = deviceSS.getSheetByName('53934F61');
-  if (!deviceSheet) {
-    deviceSheet = deviceSS.insertSheet('53934F61');
-    // Row 1: device metadata (written once, never overwritten)
-    deviceSheet.appendRow(['Device: Samsung SM-G781B', 'ID: 53934F61', 'Owner:', 'Created: ' + new Date().toISOString().slice(0,10)]);
-    // Row 2: column headers
-    deviceSheet.appendRow(['Arrived','Departed','Latitude','Longitude','Accuracy_avg','Point_Count']);
-  }
 
-  // Only process raw rows newer than the last departed timestamp
-  var existingRows = deviceSheet.getDataRange().getValues();
-  var lastDeparted = existingRows.length > 2 ? existingRows[existingRows.length-1][1] : null;
-
-  var newRaws = [];
+  // Group raw rows by token
+  var byToken = {};
   for (var j = 1; j < rows.length; j++) {
-    var ts = new Date(rows[j][0]);
-    if (!lastDeparted || ts > new Date(lastDeparted)) {
-      newRaws.push({ ts: ts, lat: rows[j][1], lon: rows[j][2], acc: rows[j][4] });
+    var token = extractToken(rows[j][3]); // column D = Device_ID
+    var key = token || 'Others';
+    if (!byToken[key]) byToken[key] = [];
+    byToken[key].push({ ts: new Date(rows[j][0]), lat: rows[j][1], lon: rows[j][2], acc: rows[j][4], token: key });
+  }
+
+  var totalStops = 0;
+
+  for (var t in byToken) {
+    var tab = getOrCreateTab(deviceSS, t);
+    var isOthers = (tab.getName() === 'Others');
+    var existingRows = tab.getDataRange().getValues();
+    var dataStartRow = 1; // headers in row 1 for known-device tabs
+    if (isOthers) dataStartRow = 1; // "Others" also has headers in row 1
+
+    // Last departed time — skip row 0 (header)
+    var lastDeparted = existingRows.length > 1 ? existingRows[existingRows.length-1][1] : null;
+
+    // Filter to new rows only, sort ascending
+    var newRaws = byToken[t].filter(function(p) {
+      return !lastDeparted || p.ts > new Date(lastDeparted);
+    });
+    if (!newRaws.length) continue;
+    newRaws.sort(function(a, b) { return a.ts - b.ts; });
+
+    // Retrieve last open stop
+    var lastRow = existingRows.length > 1 ? existingRows[existingRows.length-1] : null;
+    var openStop = lastRow ? {
+      arrived: lastRow[0], departed: lastRow[1],
+      lat: lastRow[2], lon: lastRow[3],
+      accSum: lastRow[4], count: lastRow[5],
+      rowIndex: existingRows.length
+    } : null;
+
+    var newStops = [];
+    for (var k = 0; k < newRaws.length; k++) {
+      var p = newRaws[k];
+      if (openStop && haversineMeters(openStop.lat, openStop.lon, p.lat, p.lon) <= RADIUS_METERS) {
+        openStop.departed = p.ts;
+        openStop.accSum = ((openStop.accSum * openStop.count) + p.acc) / (openStop.count + 1);
+        openStop.count++;
+      } else {
+        if (openStop) newStops.push(openStop);
+        openStop = { arrived: p.ts, departed: p.ts, lat: p.lat, lon: p.lon,
+                     accSum: p.acc, count: 1, rowIndex: null, token: p.token };
+      }
+    }
+    if (openStop) newStops.push(openStop);
+
+    for (var s = 0; s < newStops.length; s++) {
+      var st = newStops[s];
+      var rowData = [st.arrived, st.departed, st.lat, st.lon,
+                     Math.round(st.accSum * 10) / 10, st.count];
+      if (isOthers) rowData.push(st.token); // extra column in Others tab
+      if (s === 0 && st.rowIndex) {
+        tab.getRange(st.rowIndex + 1, 1, 1, rowData.length).setValues([rowData]);
+      } else {
+        tab.appendRow(rowData);
+      }
+      totalStops++;
     }
   }
-  if (!newRaws.length) { Logger.log('Nothing new to sync'); return; }
-  newRaws.sort(function(a, b) { return a.ts - b.ts; });
 
-  // Retrieve last open stop — may still be extendable with new points
-  var lastRow = existingRows.length > 2 ? existingRows[existingRows.length-1] : null;
-  var openStop = lastRow ? {
-    arrived: lastRow[0], departed: lastRow[1],
-    lat: lastRow[2], lon: lastRow[3],
-    accSum: lastRow[4], count: lastRow[5],
-    rowIndex: existingRows.length
-  } : null;
-
-  var newStops = [];
-  for (var k = 0; k < newRaws.length; k++) {
-    var p = newRaws[k];
-    if (openStop && haversineMeters(openStop.lat, openStop.lon, p.lat, p.lon) <= RADIUS_METERS) {
-      // Still at same location — extend current stop
-      openStop.departed = p.ts;
-      openStop.accSum = ((openStop.accSum * openStop.count) + p.acc) / (openStop.count + 1);
-      openStop.count++;
-    } else {
-      // Moved — close current stop, start a new one
-      if (openStop) newStops.push(openStop);
-      openStop = { arrived: p.ts, departed: p.ts, lat: p.lat, lon: p.lon,
-                   accSum: p.acc, count: 1, rowIndex: null };
-    }
-  }
-  if (openStop) newStops.push(openStop);
-
-  // Write results: update last row if extended, append new stops
-  for (var s = 0; s < newStops.length; s++) {
-    var st = newStops[s];
-    var rowData = [st.arrived, st.departed, st.lat, st.lon,
-                   Math.round(st.accSum * 10) / 10, st.count];
-    if (s === 0 && st.rowIndex) {
-      deviceSheet.getRange(st.rowIndex, 1, 1, 6).setValues([rowData]);
-    } else {
-      deviceSheet.appendRow(rowData);
-    }
-  }
-  Logger.log('Stops written: ' + newStops.length);
+  Logger.log('Total stops written: ' + totalStops);
 }
 
 function createHourlyTrigger() {
@@ -197,36 +224,32 @@ Open the Device Google Sheet → tab `53934F61` should now show:
 - **Row 2:** `Arrived | Departed | Latitude | Longitude | Accuracy_avg | Point_Count`
 - **Row 3+:** compressed stop rows (far fewer than 329 — nearby repeated points merged)
 
-### Step 8 — Set up hourly auto-sync
+### Step 8 — Set up hourly auto-sync (runs silently in background forever)
 1. In the function dropdown, select **`createHourlyTrigger`**
 2. Click **▶ Run**
 3. Verify: left sidebar → clock icon (**Triggers**) → one entry for `syncToDeviceSheet` showing "Every hour"
-
-### Step 9 — Add Sync button to Main Sheet
-1. Go back to the **Main Google Sheet**
-2. Click **Insert → Drawing**
-3. Draw a rectangle shape, type `Sync Now` inside it → click **Save and Close**
-4. Click the ⋮ (three-dot) menu on the drawing → **Assign script** → type `syncToDeviceSheet` → click **OK**
-5. Clicking this button now triggers an immediate sync at any time
+4. Done — no buttons, no manual action ever again
 
 ---
 
-## Part 2: Device Sheet Structure (tab: `53934F61`)
+## Part 2: Device Sheet Structure
 
-**Row 1 — Device metadata** (written once when sheet is created, never modified):
+### Known device tab (e.g. `53934F61`)
+The script extracts the token from `Device_ID` column (e.g. `Samsung SM-G781B (ID: 53934F61)` → `53934F61`)
+and looks for a tab with that name. Since you already created it manually, the script routes directly to it.
 
-| A | B | C | D |
-|---|---|---|---|
-| Device: Samsung SM-G781B | ID: 53934F61 | Owner: (your name) | Created: 2026-09-08 |
-
-**Row 2 — Column headers:**
+**Row 1 — already set up by you (not touched by script)**
+**Row 2 — Column headers (already set up by you):**
 
 | A: Arrived | B: Departed | C: Latitude | D: Longitude | E: Accuracy_avg | F: Point_Count |
 |---|---|---|---|---|---|
 
-**Row 3+ — One row per stop (compressed):**
+**Row 3+ — One compressed stop row per location visited**
 
-| 2026-09-06 09:00:00 | 2026-09-06 10:00:45 | 12.9466454 | 77.7092557 | 14.3 | 61 |
+### "Others" tab (auto-created for unknown devices)
+If a row in the main sheet has a `Device_ID` whose token does not match any existing tab,
+the script creates an **"Others"** tab automatically and routes it there.
+The "Others" tab has an extra column G: `Device_Token` so you can tell entries apart.
 
 ### Column definitions
 

@@ -87,7 +87,7 @@ Scroll to the bottom of the existing script (after the closing `}` of `doPost`).
 // ─── GPS Stop Sync to Device Sheet ───────────────────────────────────────────
 
 var DEVICE_SHEET_ID = 'PASTE_YOUR_DEVICE_SPREADSHEET_ID_HERE';
-var RADIUS_METERS = 50;
+var RADIUS_METERS = 15;
 
 function haversineMeters(lat1, lon1, lat2, lon2) {
   var R = 6371000;

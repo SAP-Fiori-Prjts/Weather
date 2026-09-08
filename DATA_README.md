@@ -151,7 +151,6 @@ function syncToDeviceSheet() {
   }
 
   var totalStops = 0;
-  var rowsToDelete = [];  // main-sheet rows that are safe to delete after a successful write
 
   for (var t in byToken) {
     var tab = getOrCreateTab(deviceSS, t);
@@ -227,53 +226,80 @@ function syncToDeviceSheet() {
         totalStops++;
       }
 
-      // Queue rows for deletion from main sheet.
-      // Use allRaws (not raws) so pre-reprocessFrom rows are also deleted.
-      // Rows belonging to the last (open) stop are kept — they'll be reprocessed next sync.
-      var lastStopArrived = stops[stops.length - 1].arrived;
-      var deletedCount = 0;
-      for (var r = 0; r < allRaws.length; r++) {
-        if (allRaws[r].ts < lastStopArrived) {
-          rowsToDelete.push(allRaws[r].rowIndex);
-          deletedCount++;
-        }
-      }
-      Logger.log('Tab ' + t + ': wrote ' + stops.length + ' stops, queued ' + deletedCount + ' main-sheet rows for deletion');
+      Logger.log('Tab ' + t + ': wrote ' + stops.length + ' stops');
 
     } catch (e) {
-      Logger.log('ERROR writing tab ' + t + ': ' + e.message + ' — skipping deletion for this device');
+      Logger.log('ERROR writing tab ' + t + ': ' + e.message);
     }
   }
 
   Logger.log('Total stops written: ' + totalStops);
+  // Deletion is handled separately by cleanupPreviousDayRaw() at 1 AM daily
+}
 
-  // Delete processed rows from main sheet — dedupe, then bottom-to-top
-  if (rowsToDelete.length > 0) {
-    // Deduplicate
-    var seen = {};
-    var unique = [];
-    for (var d = 0; d < rowsToDelete.length; d++) {
-      if (!seen[rowsToDelete[d]]) { seen[rowsToDelete[d]] = true; unique.push(rowsToDelete[d]); }
-    }
-    unique.sort(function(a, b) { return b - a; }); // descending — bottom-to-top
+// ─── Daily cleanup: deletes previous day's raw rows whose device has a known tab ─
 
-    var deleted = 0, skipped = 0;
-    for (var d = 0; d < unique.length; d++) {
-      try {
-        if (unique[d] > 2 && unique[d] <= mainSheet.getLastRow()) {
-          mainSheet.deleteRow(unique[d]);
-          deleted++;
-        } else {
-          skipped++;
-          Logger.log('Skip row ' + unique[d] + ' — out of range (lastRow=' + mainSheet.getLastRow() + ')');
-        }
-      } catch (e) {
-        skipped++;
-        Logger.log('Skip row ' + unique[d] + ': ' + e.message);
-      }
+function cleanupPreviousDayRaw() {
+  var mainSheet = SpreadsheetApp.getActiveSpreadsheet().getSheets()[0];
+  var deviceSS = SpreadsheetApp.openById(DEVICE_SHEET_ID);
+
+  // Collect known device token names from device sheet tabs (8-char hex only)
+  var knownTokens = {};
+  deviceSS.getSheets().forEach(function(s) {
+    if (/^[A-Fa-f0-9]{8}$/i.test(s.getName())) {
+      knownTokens[s.getName().toUpperCase()] = true;
     }
-    Logger.log('Main sheet: deleted=' + deleted + ' skipped=' + skipped);
+  });
+
+  // Yesterday: full day midnight-to-midnight
+  var now = new Date();
+  var todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  var yesterdayMidnight = new Date(todayMidnight.getTime() - 86400000);
+
+  var rows = mainSheet.getDataRange().getValues();
+  var toDelete = [];
+
+  for (var i = 2; i < rows.length; i++) {   // skip 2 header rows
+    var ts = new Date(rows[i][0]);
+    if (isNaN(ts.getTime())) continue;
+    if (ts < yesterdayMidnight || ts >= todayMidnight) continue;  // only yesterday
+    var token = extractToken(rows[i][3]);
+    if (!token || !knownTokens[token]) continue;  // only rows with a known device tab
+    toDelete.push(i + 1);  // 1-based sheet row
   }
+
+  if (!toDelete.length) {
+    Logger.log('Cleanup: nothing to delete for ' + yesterdayMidnight.toDateString());
+    return;
+  }
+
+  toDelete.sort(function(a, b) { return b - a; });  // bottom-to-top
+  var deleted = 0, skipped = 0;
+  toDelete.forEach(function(r) {
+    try {
+      if (r > 2 && r <= mainSheet.getLastRow()) {
+        mainSheet.deleteRow(r);
+        deleted++;
+      } else { skipped++; }
+    } catch (e) {
+      skipped++;
+      Logger.log('Skip row ' + r + ': ' + e.message);
+    }
+  });
+  Logger.log('Cleanup done — date: ' + yesterdayMidnight.toDateString() +
+             ' | deleted=' + deleted + ' skipped=' + skipped);
+}
+
+function createDailyCleanupTrigger() {
+  var triggers = ScriptApp.getProjectTriggers();
+  for (var i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === 'cleanupPreviousDayRaw') {
+      ScriptApp.deleteTrigger(triggers[i]);
+    }
+  }
+  ScriptApp.newTrigger('cleanupPreviousDayRaw')
+    .timeBased().everyDays(1).atHour(1).create();
+  Logger.log('Daily 1 AM cleanup trigger created');
 }
 
 function createHourlyTrigger() {
@@ -312,11 +338,21 @@ Open the Device Google Sheet → tab `53934F61` should now show:
 - **Row 2:** `Arrived | Departed | Latitude | Longitude | Accuracy_avg | Point_Count`
 - **Row 3+:** compressed stop rows (far fewer than 329 — nearby repeated points merged)
 
-### Step 8 — Set up hourly auto-sync (runs silently in background forever)
+### Step 8 — Set up hourly auto-sync
 1. In the function dropdown, select **`createHourlyTrigger`**
 2. Click **▶ Run**
-3. Verify: left sidebar → clock icon (**Triggers**) → one entry for `syncToDeviceSheet` showing "Every hour"
-4. Done — no buttons, no manual action ever again
+3. Verify: left sidebar → clock icon (**Triggers**) → entry for `syncToDeviceSheet` showing "Every hour"
+
+### Step 9 — Set up daily 1 AM cleanup
+1. In the function dropdown, select **`createDailyCleanupTrigger`**
+2. Click **▶ Run**
+3. Verify: Triggers list → second entry for `cleanupPreviousDayRaw` showing "Every day", 1 AM
+
+**What the cleanup does:**
+- Runs at 1:00 AM every night
+- Deletes only **yesterday's** raw rows from the Main Sheet
+- Only deletes rows whose device token **has a matching tab** in the Device Sheet (known devices)
+- Rows for unknown devices are left untouched
 
 ---
 
@@ -361,41 +397,83 @@ The "Others" tab has an extra column G: `Device_Token` so you can tell entries a
 
 ---
 
-## Part 3: Map Web Page (`index.html`) — Next Step
+## Part 3: Map Web Page (`index.html`)
 
 ### Stack
 | Library | Purpose | API key? |
 |---|---|---|
-| Leaflet.js | Interactive map with pins and route lines | No |
+| Leaflet.js | Interactive map with pins, route lines, animation | No |
 | PapaParse | Parse published CSV from Google Sheets | No |
+| Nominatim (OSM) | Reverse geocoding — lat/lon → street address | No |
 
-Single HTML file, no build step, no backend server.
+Single HTML file, no build step, no backend server required.
+
+### Layout
+
+**Desktop (> 768px)**
+```
+┌─────────────┬──────────────────────────────┬────────────────┐
+│  Date Panel │         MAP (Leaflet)        │ Journey Panel  │
+│  (left)     │                              │ (right, slide) │
+│  Device name│  Pins · Route · Animation    │ Stop cards     │
+│  7-day nav  │                              │ Summary strip  │
+│  ↺ Sync     │                              │ Legend         │
+│  ▶ Play     │                              │                │
+│  ⊙ + −      │                              │                │
+└─────────────┴──────────────────────────────┴────────────────┘
+```
+
+**Mobile (≤ 768px)**
+```
+┌─────────────────────────────────────────┐
+│  [Device name]   [↺] [⊙] [▶]  (top bar)│
+│  [‹] [T][F][S][S][M][T][W] [›]          │
+├─────────────────────────────────────────┤
+│                                         │
+│         MAP (full screen)               │
+│                                         │
+├─────────────────────────────────────────┤
+│  ▲  Journey Sheet (swipe up)            │
+│     Stop cards · Summary · Legend       │
+└─────────────────────────────────────────┘
+```
 
 ### Features
 
 | Feature | Detail |
 |---|---|
-| Date picker | Filter stops to a selected day |
-| Pins | One per stop, size proportional to dwell time |
-| Popup | "Arrived 09:00 · Stayed 60 min · 61 points" |
-| Travel route | Polyline connecting stops in time order |
-| Sync button | Re-fetches CSV with `?t=timestamp` cache-bust |
+| Device name | Read from Row 1 of the CSV, shown in header |
+| Rolling 7-day date picker | Always ends on today; ‹ › to go back in time |
+| URL sharing | `?date=YYYY-MM-DD` param — shareable link per day |
+| Stop pins | Color-coded by dwell time (see legend), size by duration |
+| Pin popup | Stop N: Address, arrived–departed, dwell, pts, Open in Maps |
+| Duplicate location handling | Overlapping pins offset ~8m so each is individually clickable |
+| Reverse geocoding | Nominatim (rate-limited 350ms/stop), cached per session |
+| Travel route | Color-gradient polyline with direction arrows |
+| Play Route animation | Glowing dot travels stop-to-stop, trail draws progressively, popup labels each stop |
+| Sync Data | Re-fetches CSV with cache-bust timestamp |
+| Fit button ⊙ | Fits map to all stops for selected day |
+| Zoom + / − | Zoom controls in panel (desktop) / top bar (mobile) |
+| Dark glass UI | `rgba(8,17,31,0.72)` + `backdrop-filter: blur(28px)` panels |
+| Dark popups | Leaflet popups styled to match the dark theme |
 
-### Page layout
-```
-[ Date: 2026-09-06 ▼ ]  [ ↺ Sync ]
-┌──────────────────────────────────────────┐
-│   MAP (Leaflet.js — full width)          │
-│   ● Large pin = long stay (e.g. 2 hrs)  │
-│   • Small pin = brief stop               │
-│   ─── Grey line = travel route           │
-│   Click any pin →                        │
-│     "Arrived 09:00                       │
-│      Stayed 2 hr 30 min                  │
-│      61 GPS points"                      │
-└──────────────────────────────────────────┘
-[ Timeline: 09:00 (2h 30m) → 11:30 travelling → 12:00 (45m) → ... ]
-```
+### Pin colour legend
+
+| Colour | Dwell time |
+|---|---|
+| 🟢 Green | Start of day |
+| 🔵 Sky blue | < 5 min |
+| 🟠 Orange | 5 – 30 min |
+| 🟡 Amber | 30 min – 1 hr |
+| 🔴 Red | 1 – 2 hr |
+| 🟣 Purple | 2 – 4 hr |
+| 🟤 Deep violet | 4 – 8 hr |
+| 🔴 Crimson | End of day / 8 hr+ |
+
+### Planned improvements
+- **Cloudflare Worker** — proxy the Google Sheets URL so it is never exposed in the browser
+- **Cloudflare Pages** — host `index.html` with global CDN, auto-deploy on git push
+- **PWA** — `manifest.json` + service worker so the page installs as a home-screen app on Android/iOS
 
 ---
 
@@ -407,11 +485,12 @@ Single HTML file, no build step, no backend server.
 | Point_Count for 1-hour stay | ~60 |
 | Dwell time | `Departed − Arrived` matches real time spent |
 | Hourly trigger | Apps Script → Executions shows one run per hour |
-| Sync button on sheet | New rows appear within seconds |
-| Web page pins | Render over Bangalore (~12.94°N, 77.70°E) |
-| Pin size | Larger for longer stays |
-| Popup | Shows Arrived time, dwell duration, point count |
-| Travel route | Polyline connects pins in chronological order |
+| Daily cleanup trigger | Apps Script → Executions shows one run per day at 1 AM |
+| Web page loads | Device name shown in header, pins render on map |
+| Date picker | Selecting a day filters pins and stop cards correctly |
+| Sync button | Spinner appears, new stops load without page refresh |
+| Pin popup | Shows correct stop label, address, times, dwell, Maps link |
+| Play Route | Dot travels each stop, trail draws, popup labels each stop |
 
 ---
 
@@ -420,6 +499,7 @@ Single HTML file, no build step, no backend server.
 - **`doPost` stays unchanged** — the app continues logging raw GPS to the Main Sheet as before
 - **Main sheet is never deleted** — it remains the raw source of truth / audit log
 - **Accuracy 100m rows** are from Doze-mode GPS fallback (`PRIORITY_BALANCED_POWER_ACCURACY`) — still valid data
-- **50m radius** is appropriate given the 10–100m GPS accuracy seen in the test data
+- **15m radius clustering** is tighter than original 50m — better for distinguishing nearby stops in dense areas
 - **Point_Count = 1** on the map = device was just passing through, not staying
 - The device sheet tab name (`53934F61`) is the device identifier — no Device_ID column needed
+- **Google Sheets CSV URL** is currently hardcoded in `index.html` — migration to Cloudflare Worker secret is planned

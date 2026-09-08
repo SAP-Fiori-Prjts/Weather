@@ -1,6 +1,6 @@
 # GPS Track Dashboard — Data Pipeline & Map Web Page
 
-## Overview
+## Overview..
 
 The Android Weather App logs GPS coordinates to a **Main Google Sheet** via a Google Apps Script
 `doPost` endpoint every ~60 seconds. This document covers:

@@ -19,6 +19,15 @@ function debugToken() {
     Logger.log('Tab: [' + sheets[i].getName() + ']');
   }
 }
+
+
+11:08:07 PM	Notice	Execution started
+11:08:08 PM	Info	Device_ID raw value: []
+11:08:08 PM	Info	Type: string
+11:08:08 PM	Info	Extracted token: [null]
+11:08:08 PM	Info	Tab: [53934F61]
+11:08:08 PM	Info	Tab: [Others]
+11:08:10 PM	Notice	Execution completed
 ## Overview..
 
 The Android Weather App logs GPS coordinates to a **Main Google Sheet** via a Google Apps Script

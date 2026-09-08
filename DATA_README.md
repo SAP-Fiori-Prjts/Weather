@@ -166,12 +166,11 @@ function syncToDeviceSheet() {
       Logger.log('Reprocessing ' + t + ' from: ' + reprocessFrom);
     }
 
-    // Sort ascending by timestamp
-    var raws = byToken[t].sort(function(a, b) { return a.ts - b.ts; });
-
-    if (reprocessFrom) {
-      raws = raws.filter(function(p) { return p.ts >= reprocessFrom; });
-    }
+    // Sort ascending by timestamp — keep allRaws for deletion tracking
+    var allRaws = byToken[t].sort(function(a, b) { return a.ts - b.ts; });
+    var raws = reprocessFrom
+      ? allRaws.filter(function(p) { return p.ts >= reprocessFrom; })
+      : allRaws;
     if (!raws.length) { Logger.log('No new rows for: ' + t); continue; }
 
     // Cluster: 15m radius AND 120s gap AND same calendar day
@@ -229,12 +228,13 @@ function syncToDeviceSheet() {
       }
 
       // Queue rows for deletion from main sheet.
+      // Use allRaws (not raws) so pre-reprocessFrom rows are also deleted.
       // Rows belonging to the last (open) stop are kept — they'll be reprocessed next sync.
       var lastStopArrived = stops[stops.length - 1].arrived;
       var deletedCount = 0;
-      for (var r = 0; r < raws.length; r++) {
-        if (raws[r].ts < lastStopArrived) {
-          rowsToDelete.push(raws[r].rowIndex);
+      for (var r = 0; r < allRaws.length; r++) {
+        if (allRaws[r].ts < lastStopArrived) {
+          rowsToDelete.push(allRaws[r].rowIndex);
           deletedCount++;
         }
       }

@@ -103,13 +103,10 @@ function haversineMeters(lat1, lon1, lat2, lon2) {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-// Extracts the token from "Samsung SM-G781B (ID: 53934F61)" → "53934F61"
-// Case-insensitive, handles extra spaces, falls back to scanning for 8-char hex token
 function extractToken(deviceId) {
   var s = String(deviceId).trim();
   var match = s.match(/\(ID:\s*([^)]+)\)/i);
   if (match) return match[1].trim().toUpperCase();
-  // Fallback: look for any 8-character hex segment
   var parts = s.split(/[\s():\[\]]+/);
   for (var i = parts.length - 1; i >= 0; i--) {
     if (/^[A-Fa-f0-9]{8}$/.test(parts[i])) return parts[i].toUpperCase();
@@ -117,18 +114,26 @@ function extractToken(deviceId) {
   return null;
 }
 
-// Returns the matching tab by token, or the "Others" tab (created if needed)
 function getOrCreateTab(deviceSS, token) {
   var sheet = deviceSS.getSheetByName(token);
   if (sheet) return sheet;
-
-  // No matching tab — route to "Others"
   var others = deviceSS.getSheetByName('Others');
   if (!others) {
     others = deviceSS.insertSheet('Others');
     others.appendRow(['Arrived','Departed','Latitude','Longitude','Accuracy_avg','Point_Count','Device_ID']);
   }
   return others;
+}
+
+function getLastDataRow(tab) {
+  var vals = tab.getDataRange().getValues();
+  for (var r = vals.length - 1; r >= 0; r--) {
+    var d = new Date(vals[r][1]);
+    if (!isNaN(d.getTime())) {
+      return { rowIndex: r + 1, data: vals[r] };
+    }
+  }
+  return null;
 }
 
 function syncToDeviceSheet() {
@@ -138,13 +143,21 @@ function syncToDeviceSheet() {
 
   var deviceSS = SpreadsheetApp.openById(DEVICE_SHEET_ID);
 
-  // Group raw rows by token
+  // Group all raw rows by device token
   var byToken = {};
   for (var j = 1; j < rows.length; j++) {
-    var token = extractToken(rows[j][3]); // column D = Device_ID
+    var ts = new Date(rows[j][0]);
+    if (isNaN(ts.getTime())) continue;
+    var token = extractToken(rows[j][3]);
     var key = token || 'Others';
     if (!byToken[key]) byToken[key] = [];
-    byToken[key].push({ ts: new Date(rows[j][0]), lat: rows[j][1], lon: rows[j][2], acc: rows[j][4], token: key, deviceId: rows[j][3] });
+    byToken[key].push({
+      ts:       ts,
+      lat:      rows[j][1],
+      lon:      rows[j][2],
+      acc:      rows[j][4],
+      deviceId: rows[j][3]
+    });
   }
 
   var totalStops = 0;
@@ -152,72 +165,82 @@ function syncToDeviceSheet() {
   for (var t in byToken) {
     var tab = getOrCreateTab(deviceSS, t);
     var isOthers = (tab.getName() === 'Others');
-    var existingRows = tab.getDataRange().getValues();
 
-    // Scan backwards to find last row with a valid date in column B (Departed)
-    // This skips metadata row 1 and header row 2 safely
-    var lastDataRow = null;
-    var lastDataRowIndex = null;
-    for (var r = existingRows.length - 1; r >= 0; r--) {
-      var d = new Date(existingRows[r][1]);
-      if (!isNaN(d.getTime())) {
-        lastDataRow = existingRows[r];
-        lastDataRowIndex = r + 1; // 1-based row number
-        break;
-      }
+    // Find last written data row — delete it so the open stop gets reprocessed correctly
+    var lastWritten = getLastDataRow(tab);
+    var reprocessFrom = null;
+    if (lastWritten) {
+      reprocessFrom = new Date(lastWritten.data[0]); // Arrived time of last row
+      tab.deleteRow(lastWritten.rowIndex);
+      Logger.log('Reprocessing ' + t + ' from: ' + reprocessFrom);
     }
 
-    var lastDeparted = lastDataRow ? new Date(lastDataRow[1]) : null;
+    // Sort ascending by timestamp
+    var raws = byToken[t].sort(function(a, b) { return a.ts - b.ts; });
 
-    // Filter to new rows only, sort ascending
-    var newRaws = byToken[t].filter(function(p) {
-      return !lastDeparted || p.ts > lastDeparted;
-    });
-    if (!newRaws.length) { Logger.log('No new rows for tab: ' + t); continue; }
-    newRaws.sort(function(a, b) { return a.ts - b.ts; });
+    // Only process rows from reprocessFrom onwards
+    if (reprocessFrom) {
+      raws = raws.filter(function(p) { return p.ts >= reprocessFrom; });
+    }
+    if (!raws.length) { Logger.log('No new rows for: ' + t); continue; }
 
-    // Last open stop — may still be extendable with new points
-    var openStop = lastDataRow ? {
-      arrived: lastDataRow[0], departed: lastDataRow[1],
-      lat: lastDataRow[2], lon: lastDataRow[3],
-      accSum: lastDataRow[4], count: lastDataRow[5],
-      rowIndex: lastDataRowIndex
-    } : null;
+    // Cluster by 50m radius anchored to the FIRST point of each cluster
+    var stops = [];
+    var cluster = {
+      arrived:  raws[0].ts,
+      departed: raws[0].ts,
+      lat:      raws[0].lat,
+      lon:      raws[0].lon,
+      accSum:   raws[0].acc,
+      count:    1,
+      deviceId: raws[0].deviceId
+    };
 
-    var newStops = [];
-    for (var k = 0; k < newRaws.length; k++) {
-      var p = newRaws[k];
-      if (openStop && haversineMeters(openStop.lat, openStop.lon, p.lat, p.lon) <= RADIUS_METERS) {
-        openStop.departed = p.ts;
-        openStop.accSum = ((openStop.accSum * openStop.count) + p.acc) / (openStop.count + 1);
-        openStop.count++;
+    for (var k = 1; k < raws.length; k++) {
+      var p = raws[k];
+      if (haversineMeters(cluster.lat, cluster.lon, p.lat, p.lon) <= RADIUS_METERS) {
+        // Within 50m of anchor — extend this stop
+        cluster.departed = p.ts;
+        cluster.accSum += p.acc;
+        cluster.count++;
       } else {
-        if (openStop) newStops.push(openStop);
-        openStop = { arrived: p.ts, departed: p.ts, lat: p.lat, lon: p.lon,
-                     accSum: p.acc, count: 1, rowIndex: null, token: p.token, deviceId: p.deviceId };
+        // Beyond 50m — close stop, start new one
+        stops.push(cluster);
+        cluster = {
+          arrived:  p.ts,
+          departed: p.ts,
+          lat:      p.lat,
+          lon:      p.lon,
+          accSum:   p.acc,
+          count:    1,
+          deviceId: p.deviceId
+        };
       }
     }
-    if (openStop) newStops.push(openStop);
+    stops.push(cluster); // final open stop
 
-    for (var s = 0; s < newStops.length; s++) {
-      var st = newStops[s];
-      var rowData = [st.arrived, st.departed, st.lat, st.lon,
-                     Math.round(st.accSum * 10) / 10, st.count];
-      if (isOthers) rowData.push(st.deviceId); // full Device_ID from main sheet
-      if (s === 0 && st.rowIndex) {
-        tab.getRange(st.rowIndex, 1, 1, rowData.length).setValues([rowData]);
-      } else {
-        tab.appendRow(rowData);
-      }
+    for (var s = 0; s < stops.length; s++) {
+      var st = stops[s];
+      var rowData = [
+        st.arrived,
+        st.departed,
+        st.lat,
+        st.lon,
+        Math.round((st.accSum / st.count) * 10) / 10,
+        st.count
+      ];
+      if (isOthers) rowData.push(st.deviceId);
+      tab.appendRow(rowData);
       totalStops++;
     }
+
+    Logger.log('Tab ' + t + ': wrote ' + stops.length + ' stops');
   }
 
   Logger.log('Total stops written: ' + totalStops);
 }
 
 function createHourlyTrigger() {
-  // Delete existing triggers first to avoid duplicates
   var triggers = ScriptApp.getProjectTriggers();
   for (var i = 0; i < triggers.length; i++) {
     if (triggers[i].getHandlerFunction() === 'syncToDeviceSheet') {

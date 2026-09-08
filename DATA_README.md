@@ -115,7 +115,7 @@ function getOrCreateTab(deviceSS, token) {
   var others = deviceSS.getSheetByName('Others');
   if (!others) {
     others = deviceSS.insertSheet('Others');
-    others.appendRow(['Arrived','Departed','Latitude','Longitude','Accuracy_avg','Point_Count','Device_Token']);
+    others.appendRow(['Arrived','Departed','Latitude','Longitude','Accuracy_avg','Point_Count','Device_ID']);
   }
   return others;
 }
@@ -133,7 +133,7 @@ function syncToDeviceSheet() {
     var token = extractToken(rows[j][3]); // column D = Device_ID
     var key = token || 'Others';
     if (!byToken[key]) byToken[key] = [];
-    byToken[key].push({ ts: new Date(rows[j][0]), lat: rows[j][1], lon: rows[j][2], acc: rows[j][4], token: key });
+    byToken[key].push({ ts: new Date(rows[j][0]), lat: rows[j][1], lon: rows[j][2], acc: rows[j][4], token: key, deviceId: rows[j][3] });
   }
 
   var totalStops = 0;
@@ -183,7 +183,7 @@ function syncToDeviceSheet() {
       } else {
         if (openStop) newStops.push(openStop);
         openStop = { arrived: p.ts, departed: p.ts, lat: p.lat, lon: p.lon,
-                     accSum: p.acc, count: 1, rowIndex: null, token: p.token };
+                     accSum: p.acc, count: 1, rowIndex: null, token: p.token, deviceId: p.deviceId };
       }
     }
     if (openStop) newStops.push(openStop);
@@ -192,7 +192,7 @@ function syncToDeviceSheet() {
       var st = newStops[s];
       var rowData = [st.arrived, st.departed, st.lat, st.lon,
                      Math.round(st.accSum * 10) / 10, st.count];
-      if (isOthers) rowData.push(st.token); // extra column in Others tab
+      if (isOthers) rowData.push(st.deviceId); // full Device_ID from main sheet
       if (s === 0 && st.rowIndex) {
         tab.getRange(st.rowIndex, 1, 1, rowData.length).setValues([rowData]);
       } else {

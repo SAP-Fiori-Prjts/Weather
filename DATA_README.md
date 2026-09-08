@@ -1,13 +1,5 @@
 # GPS Track Dashboard — Data Pipeline & Map Web Page
 
-11:12:34 PM	Notice	Execution started
-11:12:36 PM	Info	Device_ID raw value: [Samsung SM-G781B (UUID: 21F8364E)]
-11:12:36 PM	Info	Type: string
-11:12:36 PM	Info	Extracted token: [21F8364E]
-11:12:36 PM	Info	Tab: [53934F61]
-11:12:36 PM	Info	Tab: [Others]
-11:12:37 PM	Notice	Execution completed
-
 ## Overview..
 
 The Android Weather App logs GPS coordinates to a **Main Google Sheet** via a Google Apps Script

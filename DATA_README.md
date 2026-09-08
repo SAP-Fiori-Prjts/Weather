@@ -247,17 +247,32 @@ function syncToDeviceSheet() {
 
   Logger.log('Total stops written: ' + totalStops);
 
-  // Delete processed rows from main sheet — bottom-to-top so row indices stay valid
+  // Delete processed rows from main sheet — dedupe, then bottom-to-top
   if (rowsToDelete.length > 0) {
-    rowsToDelete.sort(function(a, b) { return b - a; });
-    try {
-      for (var d = 0; d < rowsToDelete.length; d++) {
-        mainSheet.deleteRow(rowsToDelete[d]);
-      }
-      Logger.log('Deleted ' + rowsToDelete.length + ' processed rows from main sheet');
-    } catch (e) {
-      Logger.log('ERROR deleting from main sheet: ' + e.message + ' — no rows deleted');
+    // Deduplicate
+    var seen = {};
+    var unique = [];
+    for (var d = 0; d < rowsToDelete.length; d++) {
+      if (!seen[rowsToDelete[d]]) { seen[rowsToDelete[d]] = true; unique.push(rowsToDelete[d]); }
     }
+    unique.sort(function(a, b) { return b - a; }); // descending — bottom-to-top
+
+    var deleted = 0, skipped = 0;
+    for (var d = 0; d < unique.length; d++) {
+      try {
+        if (unique[d] > 2 && unique[d] <= mainSheet.getLastRow()) {
+          mainSheet.deleteRow(unique[d]);
+          deleted++;
+        } else {
+          skipped++;
+          Logger.log('Skip row ' + unique[d] + ' — out of range (lastRow=' + mainSheet.getLastRow() + ')');
+        }
+      } catch (e) {
+        skipped++;
+        Logger.log('Skip row ' + unique[d] + ': ' + e.message);
+      }
+    }
+    Logger.log('Main sheet: deleted=' + deleted + ' skipped=' + skipped);
   }
 }
 

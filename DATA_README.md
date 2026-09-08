@@ -8,7 +8,8 @@ The Android Weather App logs GPS coordinates to a **Main Google Sheet** via a Go
 1. How raw GPS data flows from the app to a per-device Google Sheet
 2. How duplicate and redundant data is handled
 3. The structure of the device sheet
-4. How a standalone web page renders the map with stops, dwell time, and travel route
+4. Step-by-step Apps Script setup instructions
+5. How a standalone web page renders the map with stops, dwell time, and travel route
 
 No changes to the Android app are required for any of this.
 
@@ -20,7 +21,7 @@ No changes to the Android app are required for any of this.
 Android App
     │  POST JSON every ~60s
     ▼
-Main Google Sheet  (raw log — source of truth)
+Main Google Sheet  (raw log — source of truth, doPost writes here)
     │  syncToDeviceSheet() — hourly trigger + manual button
     ▼
 Device Google Sheet  (tab: 53934F61)
@@ -51,38 +52,45 @@ Raw input (Main Sheet):              Device Sheet output (1 row per stop):
 Result: ~1,440 raw rows → ~10–20 compressed stop rows per day.
 
 ### Deduplication rule
-- Deduplicate raw data on **Timestamp only** — same timestamp = retry duplicate, safe to skip
+- Raw data deduplicated on **Timestamp only** — same timestamp = retry duplicate, safe to skip
 - **Never** deduplicate on Latitude/Longitude — same coords at different times = valid dwell time data
 
 ---
 
-## Part 1: Apps Script (on the Main Google Sheet)
+## Part 1: Apps Script Setup (Step-by-Step)
 
-Open via: **Extensions → Apps Script** in the Main Sheet.
+### Step 1 — Open Apps Script on the Main Sheet
+1. Open your **Main Google Sheet** (the one receiving GPS logs from the app)
+2. Click **Extensions → Apps Script**
+3. A new browser tab opens with the script editor
+4. You will see the existing `doPost` function — **do not delete it**, the app still needs it to log GPS data
+5. Scroll to the very bottom of the existing code
 
-### Configuration
+### Step 2 — Get the Device Spreadsheet ID
+1. Open the **Device Google Sheet** (the second spreadsheet) in a new tab
+2. Look at the URL: `https://docs.google.com/spreadsheets/d/`**`COPY_THIS_PART`**`/edit`
+3. Copy that ID — you will paste it in Step 3
+
+### Step 3 — Add the new functions below the existing code
+Scroll to the bottom of the existing script (after the closing `}` of `doPost`).
+**Add a blank line, then paste the entire block below** — do not touch anything above it:
+
 ```javascript
-var DEVICE_SHEET_ID = 'PASTE_DEVICE_SPREADSHEET_ID_HERE'; // from the URL of the device spreadsheet
-var RADIUS_METERS   = 50; // points within this distance are merged into one stop
-```
+// ─── GPS Stop Sync to Device Sheet ───────────────────────────────────────────
 
-### Helper: `haversineMeters(lat1, lon1, lat2, lon2)`
-Calculates straight-line distance between two GPS coordinates in metres.
+var DEVICE_SHEET_ID = 'PASTE_YOUR_DEVICE_SPREADSHEET_ID_HERE';
+var RADIUS_METERS = 50;
 
-```javascript
 function haversineMeters(lat1, lon1, lat2, lon2) {
-  var R = 6371000, dLat = (lat2-lat1)*Math.PI/180, dLon = (lon2-lon1)*Math.PI/180;
-  var a = Math.sin(dLat/2)*Math.sin(dLat/2) +
-          Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)*Math.sin(dLon/2);
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+  var R = 6371000;
+  var dLat = (lat2 - lat1) * Math.PI / 180;
+  var dLon = (lon2 - lon1) * Math.PI / 180;
+  var a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+          Math.cos(lat1 * Math.PI/180) * Math.cos(lat2 * Math.PI/180) *
+          Math.sin(dLon/2) * Math.sin(dLon/2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
-```
 
-### Main function: `syncToDeviceSheet()`
-Reads new raw rows from Main, merges consecutive points within 50m into stop rows, writes to device sheet.
-Extends the last open stop if new points are still at the same location.
-
-```javascript
 function syncToDeviceSheet() {
   var mainSheet = SpreadsheetApp.getActiveSpreadsheet().getSheets()[0];
   var rows = mainSheet.getDataRange().getValues();
@@ -92,17 +100,16 @@ function syncToDeviceSheet() {
   var deviceSheet = deviceSS.getSheetByName('53934F61');
   if (!deviceSheet) {
     deviceSheet = deviceSS.insertSheet('53934F61');
-    // Row 1: metadata (written once, never overwritten)
+    // Row 1: device metadata (written once, never overwritten)
     deviceSheet.appendRow(['Device: Samsung SM-G781B', 'ID: 53934F61', 'Owner:', 'Created: ' + new Date().toISOString().slice(0,10)]);
     // Row 2: column headers
     deviceSheet.appendRow(['Arrived','Departed','Latitude','Longitude','Accuracy_avg','Point_Count']);
   }
 
-  // Get last synced timestamp to avoid reprocessing already-synced data
+  // Only process raw rows newer than the last departed timestamp
   var existingRows = deviceSheet.getDataRange().getValues();
   var lastDeparted = existingRows.length > 2 ? existingRows[existingRows.length-1][1] : null;
 
-  // Filter main rows to only new entries, sort by timestamp ascending
   var newRaws = [];
   for (var j = 1; j < rows.length; j++) {
     var ts = new Date(rows[j][0]);
@@ -111,9 +118,9 @@ function syncToDeviceSheet() {
     }
   }
   if (!newRaws.length) { Logger.log('Nothing new to sync'); return; }
-  newRaws.sort(function(a,b){ return a.ts - b.ts; });
+  newRaws.sort(function(a, b) { return a.ts - b.ts; });
 
-  // Get last open stop from device sheet (may need to extend it with new points)
+  // Retrieve last open stop — may still be extendable with new points
   var lastRow = existingRows.length > 2 ? existingRows[existingRows.length-1] : null;
   var openStop = lastRow ? {
     arrived: lastRow[0], departed: lastRow[1],
@@ -126,61 +133,91 @@ function syncToDeviceSheet() {
   for (var k = 0; k < newRaws.length; k++) {
     var p = newRaws[k];
     if (openStop && haversineMeters(openStop.lat, openStop.lon, p.lat, p.lon) <= RADIUS_METERS) {
-      // Still at same location — extend the current stop
+      // Still at same location — extend current stop
       openStop.departed = p.ts;
       openStop.accSum = ((openStop.accSum * openStop.count) + p.acc) / (openStop.count + 1);
       openStop.count++;
     } else {
-      // Moved to a new location — close current stop, start new one
+      // Moved — close current stop, start a new one
       if (openStop) newStops.push(openStop);
-      openStop = { arrived: p.ts, departed: p.ts, lat: p.lat, lon: p.lon, accSum: p.acc, count: 1, rowIndex: null };
+      openStop = { arrived: p.ts, departed: p.ts, lat: p.lat, lon: p.lon,
+                   accSum: p.acc, count: 1, rowIndex: null };
     }
   }
   if (openStop) newStops.push(openStop);
 
-  // Write: update last existing row if extended, append all new stops
+  // Write results: update last row if extended, append new stops
   for (var s = 0; s < newStops.length; s++) {
     var st = newStops[s];
-    var rowData = [st.arrived, st.departed, st.lat, st.lon, Math.round(st.accSum*10)/10, st.count];
+    var rowData = [st.arrived, st.departed, st.lat, st.lon,
+                   Math.round(st.accSum * 10) / 10, st.count];
     if (s === 0 && st.rowIndex) {
-      deviceSheet.getRange(st.rowIndex, 1, 1, 6).setValues([rowData]); // update in place
+      deviceSheet.getRange(st.rowIndex, 1, 1, 6).setValues([rowData]);
     } else {
       deviceSheet.appendRow(rowData);
     }
   }
   Logger.log('Stops written: ' + newStops.length);
 }
-```
 
-### Hourly trigger: `createHourlyTrigger()`
-Run this **once** from the Apps Script editor. After that, `syncToDeviceSheet()` runs automatically every hour.
-
-```javascript
 function createHourlyTrigger() {
+  // Delete existing triggers first to avoid duplicates
+  var triggers = ScriptApp.getProjectTriggers();
+  for (var i = 0; i < triggers.length; i++) {
+    if (triggers[i].getHandlerFunction() === 'syncToDeviceSheet') {
+      ScriptApp.deleteTrigger(triggers[i]);
+    }
+  }
   ScriptApp.newTrigger('syncToDeviceSheet')
     .timeBased().everyHours(1).create();
+  Logger.log('Hourly trigger created');
 }
 ```
 
-### Sync button on the Main Sheet
-1. In the Main Sheet: **Insert → Drawing → + (shape/button)** → draw a button → Save and Close
-2. Click the 3-dot menu on the drawing → **Assign script** → type `syncToDeviceSheet`
-3. Clicking the button triggers an immediate sync at any time
+### Step 4 — Replace the Device Spreadsheet ID
+In the pasted code, find this line:
+```
+var DEVICE_SHEET_ID = 'PASTE_YOUR_DEVICE_SPREADSHEET_ID_HERE';
+```
+Replace `PASTE_YOUR_DEVICE_SPREADSHEET_ID_HERE` with the ID you copied in Step 2.
+
+### Step 5 — Save
+Press **Ctrl+S**. If prompted for a project name, enter `WeatherGPSSync`.
+
+### Step 6 — Run first sync manually
+1. In the function dropdown (top toolbar), select **`syncToDeviceSheet`**
+2. Click **▶ Run**
+3. First time only: a permissions dialog appears → click **Review permissions** → choose your Google account → click **Allow**
+4. Click **▶ Run** again after allowing permissions
+5. Click **View → Execution log** — should show: `Stops written: X`
+
+### Step 7 — Verify device sheet
+Open the Device Google Sheet → tab `53934F61` should now show:
+- **Row 1:** `Device: Samsung SM-G781B | ID: 53934F61 | Owner: | Created: 2026-09-08`
+- **Row 2:** `Arrived | Departed | Latitude | Longitude | Accuracy_avg | Point_Count`
+- **Row 3+:** compressed stop rows (far fewer than 329 — nearby repeated points merged)
+
+### Step 8 — Set up hourly auto-sync
+1. In the function dropdown, select **`createHourlyTrigger`**
+2. Click **▶ Run**
+3. Verify: left sidebar → clock icon (**Triggers**) → one entry for `syncToDeviceSheet` showing "Every hour"
+
+### Step 9 — Add Sync button to Main Sheet
+1. Go back to the **Main Google Sheet**
+2. Click **Insert → Drawing**
+3. Draw a rectangle shape, type `Sync Now` inside it → click **Save and Close**
+4. Click the ⋮ (three-dot) menu on the drawing → **Assign script** → type `syncToDeviceSheet` → click **OK**
+5. Clicking this button now triggers an immediate sync at any time
 
 ---
 
-## Part 2: Device Sheet Structure
-
-**File:** Separate Google Spreadsheet (not a tab in the Main Sheet)
-**Tab name:** `53934F61` (the Device ID — acts as the device identifier, no Device_ID column needed)
-
-### Row layout
+## Part 2: Device Sheet Structure (tab: `53934F61`)
 
 **Row 1 — Device metadata** (written once when sheet is created, never modified):
 
 | A | B | C | D |
 |---|---|---|---|
-| Device: Samsung SM-G781B | ID: 53934F61 | Owner: (your name) | Created: 2026-09-07 |
+| Device: Samsung SM-G781B | ID: 53934F61 | Owner: (your name) | Created: 2026-09-08 |
 
 **Row 2 — Column headers:**
 
@@ -197,110 +234,57 @@ function createHourlyTrigger() {
 |---|---|
 | Arrived | Timestamp of first raw point at this location |
 | Departed | Timestamp of last raw point before moving away |
-| Latitude | Average latitude of all points in this stop |
-| Longitude | Average longitude of all points in this stop |
-| Accuracy_avg | Rolling average GPS accuracy in metres (10–20m = good GPS fix, 100m = WiFi/cell fallback) |
-| Point_Count | Number of raw points merged. ~60 per hour. High count = reliable long stay |
+| Latitude | Latitude of the stop (from first point of the cluster) |
+| Longitude | Longitude of the stop (from first point of the cluster) |
+| Accuracy_avg | Rolling average GPS accuracy in metres (10–20m = good GPS, 100m = WiFi/cell fallback) |
+| Point_Count | Number of raw points merged (~60 per hour). High = long reliable stay; 1 = just passing through |
 
-**Dwell time** = `Departed − Arrived` (no extra computation needed)
+**Dwell time** = `Departed − Arrived` — already computed in the sheet, no extra math needed on the web page.
 
 ### Publish the sheet for web page access
-
 1. In the device spreadsheet: **File → Share → Publish to web**
-2. Select sheet `53934F61` → format **CSV** → click **Publish**
+2. Select sheet **`53934F61`** → format **CSV** → click **Publish**
 3. Copy the URL — this is what `index.html` uses to fetch data
-4. The web page skips Row 1 (metadata), uses Row 2 as headers, reads data from Row 3 onwards
+4. The web page skips Row 1 (metadata) and Row 2 (headers), reads data from Row 3 onwards
 5. No API key required — the published CSV URL is public read-only
 
 ---
 
-## Part 3: Map Web Page (`index.html`)
+## Part 3: Map Web Page (`index.html`) — Next Step
 
 ### Stack
-| Library | Purpose | API key needed? |
+| Library | Purpose | API key? |
 |---|---|---|
 | Leaflet.js | Interactive map with pins and route lines | No |
-| PapaParse | Parse the published CSV from Google Sheets | No |
+| PapaParse | Parse published CSV from Google Sheets | No |
 
 Single HTML file, no build step, no backend server.
 
 ### Features
 
-| Feature | Implementation |
+| Feature | Detail |
 |---|---|
-| Date picker | Filters stops to a selected day |
-| Pins | One pin per stop row; pin size proportional to dwell time |
-| Pin popup | "Arrived 09:00 · Stayed 60 min · 61 points" |
-| Travel route | Grey polyline connecting stops in chronological order |
-| Sync button | Re-fetches the CSV with `?t=<timestamp>` to bypass cache |
+| Date picker | Filter stops to a selected day |
+| Pins | One per stop, size proportional to dwell time |
+| Popup | "Arrived 09:00 · Stayed 60 min · 61 points" |
+| Travel route | Polyline connecting stops in time order |
+| Sync button | Re-fetches CSV with `?t=timestamp` cache-bust |
 
 ### Page layout
-
 ```
 [ Date: 2026-09-06 ▼ ]  [ ↺ Sync ]
 ┌──────────────────────────────────────────┐
-│                                          │
 │   MAP (Leaflet.js — full width)          │
-│                                          │
 │   ● Large pin = long stay (e.g. 2 hrs)  │
 │   • Small pin = brief stop               │
 │   ─── Grey line = travel route           │
-│                                          │
 │   Click any pin →                        │
 │     "Arrived 09:00                       │
 │      Stayed 2 hr 30 min                  │
 │      61 GPS points"                      │
-│                                          │
 └──────────────────────────────────────────┘
-[ Timeline: 09:00 (2h 30m) → 11:30 (travelling) → 12:00 (45m) → ... ]
+[ Timeline: 09:00 (2h 30m) → 11:30 travelling → 12:00 (45m) → ... ]
 ```
-
-### CSV parsing — skip metadata row
-```javascript
-Papa.parse(CSV_URL + '?t=' + Date.now(), {
-  download: true,
-  skipEmptyLines: true,
-  complete: function(results) {
-    var rows = results.data;
-    // rows[0] = metadata (skip), rows[1] = headers (skip), rows[2+] = stops
-    var stops = rows.slice(2).map(function(r) {
-      return {
-        arrived:    new Date(r[0]),
-        departed:   new Date(r[1]),
-        lat:        parseFloat(r[2]),
-        lon:        parseFloat(r[3]),
-        accuracy:   parseFloat(r[4]),
-        pointCount: parseInt(r[5])
-      };
-    });
-    renderMap(stops);
-  }
-});
-```
-
----
-
-## Build Order
-
-1. **Apps Script setup**
-   - Open Main Sheet → Extensions → Apps Script
-   - Paste full script (haversineMeters + syncToDeviceSheet + createHourlyTrigger)
-   - Set `DEVICE_SHEET_ID` to the ID from the device spreadsheet URL
-   - Run `syncToDeviceSheet()` manually once → check Logs → verify rows appear in device sheet
-   - Run `createHourlyTrigger()` once → hourly sync is now active
-
-2. **Device sheet verification**
-   - Row 3 should show `Arrived / Departed / Lat / Lon / Accuracy / Count`
-   - `Point_Count` ~60 for a 1-hour stay confirms compression is working
-
-3. **Publish device sheet**
-   - File → Share → Publish to web → Sheet `53934F61` → CSV → copy URL
-
-4. **Build web page**
-   - Create `index.html`, paste the CSV URL inside
-   - Open in browser → map should render pins over Bangalore
-   - Click pins → verify dwell time popup
-   - Click Sync button → map refreshes with latest data
 
 ---
 
@@ -308,24 +292,23 @@ Papa.parse(CSV_URL + '?t=' + Date.now(), {
 
 | Check | Expected result |
 |---|---|
-| Manual sync click | New stop rows appear in device sheet within seconds |
-| Hourly auto-sync | Apps Script → Executions shows one run per hour |
-| Point_Count for 1-hour stay | ~60 (one raw point per minute) |
-| Dwell time accuracy | `Departed − Arrived` matches actual time spent |
+| First manual sync | Stop rows appear in device sheet row 3+ |
+| Point_Count for 1-hour stay | ~60 |
+| Dwell time | `Departed − Arrived` matches real time spent |
+| Hourly trigger | Apps Script → Executions shows one run per hour |
+| Sync button on sheet | New rows appear within seconds |
 | Web page pins | Render over Bangalore (~12.94°N, 77.70°E) |
 | Pin size | Larger for longer stays |
-| Popup | Shows Arrived, dwell time, and point count |
-| Travel route | Polyline connects pins in time order |
-| Sync button | Fetches fresh CSV, map updates without page reload |
-| 100m accuracy rows | Still kept — these are Doze/WiFi fallback points, valid data |
+| Popup | Shows Arrived time, dwell duration, point count |
+| Travel route | Polyline connects pins in chronological order |
 
 ---
 
 ## Notes
 
-- **Main sheet is never deleted** — it remains the raw source of truth
-- **Accuracy 100m rows** in the main sheet are from `PRIORITY_BALANCED_POWER_ACCURACY` GPS fallback
-  (used when the phone is in Doze mode / screen locked). Still valid location data, just less precise.
-- **50m radius** is appropriate given the 10–100m GPS accuracy range in the test data
-- **Point_Count = 1** rows on the map mean the device was just passing through (single ping), not staying
-- The device sheet tab name (`53934F61`) is the authoritative device identifier — no Device_ID column needed
+- **`doPost` stays unchanged** — the app continues logging raw GPS to the Main Sheet as before
+- **Main sheet is never deleted** — it remains the raw source of truth / audit log
+- **Accuracy 100m rows** are from Doze-mode GPS fallback (`PRIORITY_BALANCED_POWER_ACCURACY`) — still valid data
+- **50m radius** is appropriate given the 10–100m GPS accuracy seen in the test data
+- **Point_Count = 1** on the map = device was just passing through, not staying
+- The device sheet tab name (`53934F61`) is the device identifier — no Device_ID column needed

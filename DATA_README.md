@@ -161,7 +161,7 @@ function syncToDeviceSheet() {
 
   // Group all raw rows by device token
   var byToken = {};
-  for (var j = 1; j < rows.length; j++) {
+  for (var j = 2; j < rows.length; j++) {
     var ts = new Date(rows[j][0]);
     if (isNaN(ts.getTime())) continue;
     var token = extractToken(rows[j][3]);

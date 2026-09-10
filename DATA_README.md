@@ -6,7 +6,7 @@ The Android Weather App logs GPS coordinates to a **Main Google Sheet** via a Go
 `doPost` endpoint every ~60 seconds. This document covers:
 
 1. How raw GPS data flows from the app to a per-device Google Sheet
-2. How duplicate and redundant data is handled
+2. How duplicate and redundant data is handled.. data moved to Device Sheet 
 3. The structure of the device sheet
 4. Step-by-step Apps Script setup instructions
 5. How a standalone web page renders the map with stops, dwell time, and travel route

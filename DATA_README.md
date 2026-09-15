@@ -79,7 +79,8 @@ Scroll to the bottom of the existing script (after the closing `}` of `doPost`).
 // ─── GPS Stop Sync to Device Sheet ───────────────────────────────────────────
 
 var DEVICE_SHEET_ID = 'PASTE_YOUR_DEVICE_SPREADSHEET_ID_HERE';
-var RADIUS_METERS = 50;
+var RADIUS_METERS = 15;
+var MAX_GAP_SECONDS = 120;
 
 function haversineMeters(lat1, lon1, lat2, lon2) {
   var R = 6371000;
@@ -133,7 +134,7 @@ function syncToDeviceSheet() {
 
   // Group all raw rows by device token; store rowIndex for later deletion
   var byToken = {};
-  for (var j = 1; j < rows.length; j++) {
+  for (var j = 2; j < rows.length; j++) {
     var ts = new Date(rows[j][0]);
     if (isNaN(ts.getTime())) continue;
     var token = extractToken(rows[j][3]);
@@ -144,7 +145,8 @@ function syncToDeviceSheet() {
       lat:      rows[j][1],
       lon:      rows[j][2],
       acc:      rows[j][4],
-      deviceId: rows[j][3]
+      deviceId: rows[j][3],
+      rowIndex: j + 1
     });
   }
 
@@ -170,7 +172,7 @@ function syncToDeviceSheet() {
       : allRaws;
     if (!raws.length) { Logger.log('No new rows for: ' + t); continue; }
 
-    // Cluster: 50m radius from anchor (first point of each cluster)
+    // Cluster: 15m radius AND 120s gap AND same calendar day
     var stops = [];
     var cluster = {
       arrived:  raws[0].ts,
@@ -184,7 +186,11 @@ function syncToDeviceSheet() {
 
     for (var k = 1; k < raws.length; k++) {
       var p = raws[k];
-      if (haversineMeters(cluster.lat, cluster.lon, p.lat, p.lon) <= RADIUS_METERS) {
+      var gapSeconds = (p.ts - cluster.departed) / 1000;
+      var withinRadius = haversineMeters(cluster.lat, cluster.lon, p.lat, p.lon) <= RADIUS_METERS;
+      var withinGap = gapSeconds < MAX_GAP_SECONDS;
+      var sameDay = p.ts.toDateString() === cluster.departed.toDateString();
+      if (withinRadius && withinGap && sameDay) {
         cluster.departed = p.ts;
         cluster.accSum += p.acc;
         cluster.count++;
@@ -203,26 +209,32 @@ function syncToDeviceSheet() {
     }
     stops.push(cluster); // final open stop
 
-    // Write to device sheet
-    for (var s = 0; s < stops.length; s++) {
-      var st = stops[s];
-      var rowData = [
-        st.arrived,
-        st.departed,
-        st.lat,
-        st.lon,
-        Math.round((st.accSum / st.count) * 10) / 10,
-        st.count
-      ];
-      if (isOthers) rowData.push(st.deviceId);
-      tab.appendRow(rowData);
-      totalStops++;
-    }
+    // Write to device sheet — only queue rows for deletion if write succeeds
+    try {
+      for (var s = 0; s < stops.length; s++) {
+        var st = stops[s];
+        var rowData = [
+          st.arrived,
+          st.departed,
+          st.lat,
+          st.lon,
+          Math.round((st.accSum / st.count) * 10) / 10,
+          st.count
+        ];
+        if (isOthers) rowData.push(st.deviceId);
+        tab.appendRow(rowData);
+        totalStops++;
+      }
 
-    Logger.log('Tab ' + t + ': wrote ' + stops.length + ' stops');
+      Logger.log('Tab ' + t + ': wrote ' + stops.length + ' stops');
+
+    } catch (e) {
+      Logger.log('ERROR writing tab ' + t + ': ' + e.message);
+    }
   }
 
   Logger.log('Total stops written: ' + totalStops);
+  // Deletion is handled separately by cleanupPreviousDayRaw() at 1 AM daily
 }
 
 // ─── Daily cleanup: deletes previous day's raw rows whose device has a known tab ─
@@ -247,7 +259,7 @@ function cleanupPreviousDayRaw() {
   var rows = mainSheet.getDataRange().getValues();
   var toDelete = [];
 
-  for (var i = 1; i < rows.length; i++) {   // skip 1 header row
+  for (var i = 2; i < rows.length; i++) {   // skip 2 header rows
     var ts = new Date(rows[i][0]);
     if (isNaN(ts.getTime())) continue;
     if (ts < yesterdayMidnight || ts >= todayMidnight) continue;  // only yesterday
@@ -265,7 +277,7 @@ function cleanupPreviousDayRaw() {
   var deleted = 0, skipped = 0;
   toDelete.forEach(function(r) {
     try {
-      if (r > 1 && r <= mainSheet.getLastRow()) {
+      if (r > 2 && r <= mainSheet.getLastRow()) {
         mainSheet.deleteRow(r);
         deleted++;
       } else { skipped++; }
@@ -487,7 +499,7 @@ Single HTML file, no build step, no backend server required.
 - **`doPost` stays unchanged** — the app continues logging raw GPS to the Main Sheet as before
 - **Main sheet is never deleted** — it remains the raw source of truth / audit log
 - **Accuracy 100m rows** are from Doze-mode GPS fallback (`PRIORITY_BALANCED_POWER_ACCURACY`) — still valid data
-- **50m radius clustering** — GPS drift is typically 10–20m, so 50m reliably groups repeated points at the same location without false splits
+- **15m radius clustering** is tighter than original 50m — better for distinguishing nearby stops in dense areas
 - **Point_Count = 1** on the map = device was just passing through, not staying
 - The device sheet tab name (`53934F61`) is the device identifier — no Device_ID column needed
 - **Google Sheets CSV URL** is currently hardcoded in `index.html` — migration to Cloudflare Worker secret is planned

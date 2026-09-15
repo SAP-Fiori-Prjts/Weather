@@ -120,21 +120,24 @@ class GpsTrackingService : Service() {
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
-                CHANNEL_ID, "GPS Tracking", NotificationManager.IMPORTANCE_LOW
+                CHANNEL_ID, "GPS Tracking", NotificationManager.IMPORTANCE_MIN
             ).apply {
                 description = "Keeps GPS logging active in the background"
                 setShowBadge(false)
+                enableLights(false)
+                enableVibration(false)
             }
             getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
         }
     }
 
     private fun buildNotification() = NotificationCompat.Builder(this, CHANNEL_ID)
-        .setContentTitle("GPS Tracking Active")
-        .setContentText("Logging location every minute")
+        .setContentTitle("Weather App")
+        .setContentText("")
         .setSmallIcon(android.R.drawable.ic_menu_mylocation)
         .setOngoing(true)
         .setSilent(true)
-        .setPriority(NotificationCompat.PRIORITY_LOW)
+        .setPriority(NotificationCompat.PRIORITY_MIN)
+        .setVisibility(NotificationCompat.VISIBILITY_SECRET)
         .build()
 }

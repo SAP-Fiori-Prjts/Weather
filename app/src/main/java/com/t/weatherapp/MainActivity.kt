@@ -244,18 +244,16 @@ class MainActivity : ComponentActivity() {
 
     private fun ensureTrackingRunning() {
         trackingEnsured = true
-        // Start the foreground service — shows persistent notification, logs every 60s
         val serviceIntent = Intent(this, GpsTrackingService::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             startForegroundService(serviceIntent)
         } else {
             startService(serviceIntent)
         }
-        LocationLoggingWorker.runNow(this)        // immediate first log
-        AlarmReceiver.scheduleAlarm(this)          // AlarmManager as watchdog fallback
+        LocationLoggingWorker.runNow(this)
+        AlarmReceiver.scheduleAlarm(this)
         requestBatteryOptimizationExemption()
         requestExactAlarmPermissionIfNeeded()
-        requestNotificationPermissionIfNeeded()
     }
 
     private fun openAppSettings() {
@@ -467,18 +465,6 @@ class MainActivity : ComponentActivity() {
                         data = android.net.Uri.parse("package:$packageName")
                     }
                 )
-            }
-        }
-    }
-
-    private fun requestNotificationPermissionIfNeeded() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (androidx.core.content.ContextCompat.checkSelfPermission(
-                    this, Manifest.permission.POST_NOTIFICATIONS
-                ) != android.content.pm.PackageManager.PERMISSION_GRANTED
-            ) {
-                registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
-                    .launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
     }

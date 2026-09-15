@@ -156,19 +156,28 @@ function syncToDeviceSheet() {
     var tab = getOrCreateTab(deviceSS, t);
     var isOthers = (tab.getName() === 'Others');
 
-    // Find last written data row — delete it so the open stop gets reprocessed correctly
+    // Find last written data row
     var lastWritten = getLastDataRow(tab);
     var reprocessFrom = null;
     if (lastWritten) {
-      reprocessFrom = new Date(lastWritten.data[0]);
-      tab.deleteRow(lastWritten.rowIndex);
-      Logger.log('Reprocessing ' + t + ' from: ' + reprocessFrom);
+      var lastArrived = new Date(lastWritten.data[0]);
+      var todayStr = new Date().toDateString();
+      if (lastArrived.toDateString() === todayStr) {
+        // Today's open stop — delete and reprocess so it gets extended with new points
+        reprocessFrom = lastArrived;
+        tab.deleteRow(lastWritten.rowIndex);
+        Logger.log('Reprocessing open stop for ' + t + ' from: ' + reprocessFrom);
+      } else {
+        // Previous day's closed stop — don't delete it, just pick up from after its Departed
+        reprocessFrom = new Date(lastWritten.data[1]);
+        Logger.log('Resuming ' + t + ' after closed stop: ' + reprocessFrom);
+      }
     }
 
     // Sort ascending by timestamp — keep allRaws for deletion tracking
     var allRaws = byToken[t].sort(function(a, b) { return a.ts - b.ts; });
     var raws = reprocessFrom
-      ? allRaws.filter(function(p) { return p.ts >= reprocessFrom; })
+      ? allRaws.filter(function(p) { return p.ts > reprocessFrom; })
       : allRaws;
     if (!raws.length) { Logger.log('No new rows for: ' + t); continue; }
 

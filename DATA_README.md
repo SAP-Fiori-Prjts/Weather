@@ -104,20 +104,7 @@ function extractToken(deviceId) {
 }
 
 function getOrCreateTab(deviceSS, token) {
-  var sheet = deviceSS.getSheetByName(token);
-  if (sheet) return sheet;
-
-  if (token === 'Others') {
-    sheet = deviceSS.insertSheet('Others');
-    sheet.appendRow(['Arrived','Departed','Latitude','Longitude','Accuracy_avg','Point_Count','Device_ID']);
-    return sheet;
-  }
-
-  // New device — auto-create its tab with metadata + headers
-  sheet = deviceSS.insertSheet(token);
-  sheet.appendRow(['Device: ' + token + ' | Created: ' + new Date().toDateString()]);
-  sheet.appendRow(['Arrived','Departed','Latitude','Longitude','Accuracy_avg','Point_Count']);
-  return sheet;
+  return deviceSS.getSheetByName(token); // returns null if tab doesn't exist
 }
 
 function getLastDataRow(tab) {
@@ -160,6 +147,7 @@ function syncToDeviceSheet() {
 
   for (var t in byToken) {
     var tab = getOrCreateTab(deviceSS, t);
+    if (!tab) { Logger.log('No tab for: ' + t + ' — skipping'); continue; }
     var isOthers = (tab.getName() === 'Others');
 
     // Find last written data row

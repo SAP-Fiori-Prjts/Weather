@@ -244,10 +244,18 @@ class MainActivity : ComponentActivity() {
 
     private fun ensureTrackingRunning() {
         trackingEnsured = true
+        // Start the foreground service — shows persistent notification, logs every 60s
+        val serviceIntent = Intent(this, GpsTrackingService::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(serviceIntent)
+        } else {
+            startService(serviceIntent)
+        }
         LocationLoggingWorker.runNow(this)        // immediate first log
-        AlarmReceiver.scheduleAlarm(this)          // AlarmManager drives all future runs
+        AlarmReceiver.scheduleAlarm(this)          // AlarmManager as watchdog fallback
         requestBatteryOptimizationExemption()
         requestExactAlarmPermissionIfNeeded()
+        requestNotificationPermissionIfNeeded()
     }
 
     private fun openAppSettings() {
@@ -438,8 +446,7 @@ class MainActivity : ComponentActivity() {
         return dirs[((degrees + 22.5) / 45).toInt() % 8]
     }
 
-    private fun requestBatteryOptimizationExemption() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+    private fun requestBatteryOptimizationExemption() {        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             val pm = getSystemService(android.os.PowerManager::class.java)
             if (pm != null && !pm.isIgnoringBatteryOptimizations(packageName)) {
                 startActivity(
@@ -460,6 +467,18 @@ class MainActivity : ComponentActivity() {
                         data = android.net.Uri.parse("package:$packageName")
                     }
                 )
+            }
+        }
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (androidx.core.content.ContextCompat.checkSelfPermission(
+                    this, Manifest.permission.POST_NOTIFICATIONS
+                ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) {
+                registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+                    .launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
     }

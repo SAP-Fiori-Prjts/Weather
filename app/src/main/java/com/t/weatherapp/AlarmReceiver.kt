@@ -12,7 +12,14 @@ class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         // Schedule next alarm FIRST — chain survives even if work below fails
         scheduleAlarm(context)
-        // Hand off actual GPS + HTTP work to WorkManager
+        // Restart foreground service if OEM killed it
+        val serviceIntent = Intent(context, GpsTrackingService::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            context.startForegroundService(serviceIntent)
+        } else {
+            context.startService(serviceIntent)
+        }
+        // Also fire WorkManager as a fallback log
         LocationLoggingWorker.runNow(context)
     }
 

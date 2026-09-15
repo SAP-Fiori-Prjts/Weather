@@ -104,7 +104,15 @@ function extractToken(deviceId) {
 }
 
 function getOrCreateTab(deviceSS, token) {
-  return deviceSS.getSheetByName(token); // returns null if tab doesn't exist
+  var sheet = deviceSS.getSheetByName(token);
+  if (sheet) return sheet;
+  // No matching tab — fall back to Others
+  var others = deviceSS.getSheetByName('Others');
+  if (!others) {
+    others = deviceSS.insertSheet('Others');
+    others.appendRow(['Arrived','Departed','Latitude','Longitude','Accuracy_avg','Point_Count','Device_ID']);
+  }
+  return others;
 }
 
 function getLastDataRow(tab) {
@@ -147,7 +155,6 @@ function syncToDeviceSheet() {
 
   for (var t in byToken) {
     var tab = getOrCreateTab(deviceSS, t);
-    if (!tab) { Logger.log('No tab for: ' + t + ' — skipping'); continue; }
     var isOthers = (tab.getName() === 'Others');
 
     // Find last written data row

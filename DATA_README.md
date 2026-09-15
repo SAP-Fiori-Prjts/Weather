@@ -106,12 +106,18 @@ function extractToken(deviceId) {
 function getOrCreateTab(deviceSS, token) {
   var sheet = deviceSS.getSheetByName(token);
   if (sheet) return sheet;
-  var others = deviceSS.getSheetByName('Others');
-  if (!others) {
-    others = deviceSS.insertSheet('Others');
-    others.appendRow(['Arrived','Departed','Latitude','Longitude','Accuracy_avg','Point_Count','Device_ID']);
+
+  if (token === 'Others') {
+    sheet = deviceSS.insertSheet('Others');
+    sheet.appendRow(['Arrived','Departed','Latitude','Longitude','Accuracy_avg','Point_Count','Device_ID']);
+    return sheet;
   }
-  return others;
+
+  // Auto-create a new tab for this device token
+  sheet = deviceSS.insertSheet(token);
+  sheet.appendRow(['Device: ' + token + ' | Created: ' + new Date().toDateString()]);
+  sheet.appendRow(['Arrived','Departed','Latitude','Longitude','Accuracy_avg','Point_Count']);
+  return sheet;
 }
 
 function getLastDataRow(tab) {

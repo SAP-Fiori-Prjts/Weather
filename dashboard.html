@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<link rel="icon" href="data:,">
+<title>GPS Fleet</title>
+<script src="https://unpkg.com/papaparse@5.4.1/papaparse.min.js"></script>
+<style>
+/* ═══════════════════════════════════════════════════
+   DESIGN TOKENS
+═══════════════════════════════════════════════════ */
+:root {
+  --bg:       #060d1a;
+  --bg2:      #0a1628;
+  --surf:     #0d1b2e;
+  --surf2:    #112240;
+  --b1:       rgba(255,255,255,0.07);
+  --b2:       rgba(255,255,255,0.12);
+  --txt:      #e2e8f0;
+  --txt2:     #94a3b8;
+  --muted:    #64748b;
+  --dim:      #334155;
+  --blue:     #3b82f6;
+  --bsoft:    rgba(59,130,246,0.14);
+  --green:    #22c55e;
+  --amber:    #f59e0b;
+  --red:      #e94560;
+  --cyan:     #38bdf8;
+  --indigo:   #6366f1;
+  --r-sm: 10px; --r-md: 16px; --r-lg: 20px; --r-xl: 24px;
+  --glass: rgba(7,15,29,0.80);
+  --blur: blur(32px) saturate(1.8);
+}
+
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html{height:100%}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;
+  background:var(--bg);color:var(--txt);min-height:100dvh;
+  -webkit-font-smoothing:antialiased;overflow-x:hidden;
+}
+button{font:inherit;cursor:pointer;border:none;background:none;outline:none}
+a{text-decoration:none}
+
+/* ═══════════════════════════════════════════════════
+   ANIMATED BACKGROUND ORBS
+═══════════════════════════════════════════════════ */
+.bg-orbs{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden}
+.orb{position:absolute;border-radius:50%;filter:blur(80px);animation:orbDrift 18s ease-in-out infinite}
+.orb1{width:520px;height:520px;top:-140px;left:-80px;background:radial-gradient(ellipse,rgba(59,130,246,.13) 0%,transparent 70%);animation-duration:22s}
+.orb2{width:420px;height:420px;bottom:-100px;right:-60px;background:radial-gradient(ellipse,rgba(139,92,246,.11) 0%,transparent 70%);animation-duration:28s;animation-delay:-9s}
+.orb3{width:280px;height:280px;top:40%;left:55%;background:radial-gradient(ellipse,rgba(6,182,212,.07) 0%,transparent 70%);animation-duration:35s;animation-delay:-5s}
+@keyframes orbDrift{
+  0%,100%{transform:translate(0,0) scale(1)}
+  33%{transform:translate(30px,-20px) scale(1.06)}
+  66%{transform:translate(-18px,28px) scale(.97)}
+}
+
+/* ═══════════════════════════════════════════════════
+   DASHBOARD VIEW
+═══════════════════════════════════════════════════ */
+#dashView{
+  min-height:100dvh;position:relative;z-index:1;
+  transition:opacity .28s ease,transform .28s ease;
+  transform-origin:center top;
+}
+#dashView.out{opacity:0;transform:scale(.97);pointer-events:none}
+
+.wrap{max-width:1140px;margin:0 auto;padding:0 24px}
+
+/* ── Hero Header ── */
+.dh-hero{
+  padding:36px 0 0;
+  display:flex;align-items:flex-start;justify-content:space-between;gap:16px;
+}
+.hero-left{display:flex;align-items:center;gap:18px}
+.hero-icon{
+  width:56px;height:56px;border-radius:18px;flex-shrink:0;
+  background:linear-gradient(135deg,rgba(59,130,246,.22),rgba(99,102,241,.18));
+  border:1px solid rgba(99,102,241,.28);
+  display:flex;align-items:center;justify-content:center;font-size:26px;
+  box-shadow:0 0 32px rgba(59,130,246,.12),inset 0 1px 0 rgba(255,255,255,.08);
+  position:relative;overflow:hidden;
+}
+.hero-icon::after{
+  content:'';position:absolute;inset:0;
+  background:linear-gradient(180deg,rgba(255,255,255,.07) 0%,transparent 50%);
+  border-radius:inherit;
+}
+.hero-titles h1{font-size:28px;font-weight:900;letter-spacing:-.04em;line-height:1;color:#fff}
+.hero-titles h1 span{
+  background:linear-gradient(90deg,#60a5fa,#a78bfa);
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;
+}
+.hero-titles p{font-size:13px;color:var(--muted);margin-top:5px;font-weight:500}
+
+.ref-btn{
+  display:flex;align-items:center;gap:7px;
+  padding:10px 20px;border-radius:var(--r-sm);
+  background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);
+  color:var(--txt2);font-size:12px;font-weight:600;white-space:nowrap;
+  transition:all .2s;
+}
+.ref-btn:hover{background:rgba(99,102,241,.14);border-color:rgba(99,102,241,.3);color:var(--txt)}
+.ref-ico{font-size:15px;display:inline-block}
+.ref-ico.spin{animation:rotate .7s linear infinite}
+@keyframes rotate{to{transform:rotate(360deg)}}
+
+/* ── Section header ── */
+.sec-hd{
+  display:flex;align-items:center;justify-content:space-between;
+  margin-top:28px;
+}
+.sec-hd h2{font-size:11px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.1em}
+.sec-hd span{font-size:11px;color:var(--dim)}
+
+/* ── Device Grid ── */
+.dev-grid{
+  display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));
+  gap:16px;margin-top:14px;
+}
+
+/* ── Dashboard footer ── */
+.dash-footer{
+  margin-top:40px;padding:20px 0 52px;
+  border-top:1px solid rgba(255,255,255,.05);
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+}
+.df-brand{font-size:11px;color:var(--dim);font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.df-upd{font-size:11px;color:var(--dim)}
+
+/* ── Device Card ── */
+.dcard{
+  background:rgba(10,18,34,.85);
+  border:1px solid rgba(255,255,255,.08);
+  border-radius:22px;overflow:hidden;position:relative;
+  backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+  transition:transform .22s ease,box-shadow .22s ease,border-color .22s ease;
+  animation:cardIn .45s ease both;
+  display:flex;flex-direction:column;
+}
+.dcard:nth-child(1){animation-delay:.05s}
+.dcard:nth-child(2){animation-delay:.12s}
+.dcard:nth-child(3){animation-delay:.19s}
+@keyframes cardIn{
+  from{opacity:0;transform:translateY(18px) scale(.98)}
+  to{opacity:1;transform:translateY(0) scale(1)}
+}
+.dcard.can-open{cursor:pointer}
+.dcard.can-open:hover{
+  transform:translateY(-6px) scale(1.01);
+  box-shadow:0 24px 56px rgba(0,0,0,.45),0 0 0 1px rgba(99,102,241,.12);
+  border-color:rgba(99,102,241,.18);
+}
+.dcard.can-open:active{transform:translateY(-2px) scale(.995)}
+.dcard.loading{opacity:.7}
+.dcard.st-live{border-color:rgba(34,197,94,.14)}
+
+/* Card watermark */
+.card-wm{
+  position:absolute;right:-8px;bottom:-10px;
+  font-size:68px;font-weight:900;letter-spacing:-.03em;
+  color:rgba(255,255,255,.025);pointer-events:none;user-select:none;
+  font-family:'SF Mono','Consolas','Fira Code',monospace;line-height:1;
+  white-space:nowrap;z-index:0;
+}
+
+/* Card glow */
+.card-glow{
+  position:absolute;top:0;left:0;right:0;height:160px;
+  pointer-events:none;z-index:1;
+}
+
+/* Card body */
+.dc-body{padding:22px 22px 20px;position:relative;z-index:2;flex:1;display:flex;flex-direction:column}
+
+/* Card header */
+.dc-header{
+  display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:14px;
+}
+.dc-id-wrap{}
+.dc-id{
+  display:inline-flex;align-items:center;
+  background:rgba(56,189,248,.1);border:1px solid rgba(56,189,248,.18);
+  border-radius:7px;padding:3px 10px;
+  font-size:11px;font-weight:800;color:var(--cyan);
+  font-family:'SF Mono','Consolas','Fira Code',monospace;letter-spacing:.06em;
+}
+.dc-lbl{font-size:10px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;margin-top:5px}
+
+/* Status pill */
+.spill{display:flex;align-items:center;gap:5px;padding:4px 12px;border-radius:20px;flex-shrink:0;font-size:11px;font-weight:700}
+.sp-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0}
+.spill.live{background:rgba(34,197,94,.12);border:1px solid rgba(34,197,94,.22);color:#4ade80}
+.spill.live .sp-dot{background:#4ade80;animation:pulse-g 1.8s ease-in-out infinite}
+.spill.away{background:rgba(100,116,139,.08);border:1px solid rgba(100,116,139,.18);color:var(--muted)}
+.spill.away .sp-dot{background:var(--dim)}
+.spill.pend{background:rgba(245,158,11,.08);border:1px solid rgba(245,158,11,.18);color:#fbbf24}
+.spill.pend .sp-dot{background:#fbbf24}
+.spill.err{background:rgba(233,69,96,.1);border:1px solid rgba(233,69,96,.2);color:#fb7185}
+.spill.err .sp-dot{background:var(--red)}
+@keyframes pulse-g{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.4;transform:scale(.7)}}
+
+/* Device name */
+.dc-name{
+  font-size:18px;font-weight:800;color:var(--txt);line-height:1.2;min-height:24px;
+  margin-bottom:18px;letter-spacing:-.02em;
+}
+.dc-name.shimmer{
+  height:22px;width:150px;border-radius:7px;
+  background:linear-gradient(90deg,rgba(255,255,255,.04) 25%,rgba(255,255,255,.09) 50%,rgba(255,255,255,.04) 75%);
+  background-size:200% 100%;animation:shim 1.5s infinite;
+}
+@keyframes shim{0%{background-position:200% 0}100%{background-position:-200% 0}}
+
+/* Primary stat */
+.dc-primary-stat{text-align:center;padding:14px 0 12px}
+.pstat-num{
+  font-size:52px;font-weight:900;line-height:1;letter-spacing:-.04em;color:#fff;
+}
+.pstat-num.shimmer{
+  height:52px;width:72px;border-radius:12px;margin:0 auto;
+  background:linear-gradient(90deg,rgba(255,255,255,.04) 25%,rgba(255,255,255,.09) 50%,rgba(255,255,255,.04) 75%);
+  background-size:200% 100%;animation:shim 1.5s infinite;
+}
+.pstat-lbl{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.09em;margin-top:6px;font-weight:700}
+
+/* Secondary stats */
+.dc-sec-stats{
+  display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin:4px 0 16px;
+}
+.sstat-cell{
+  background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.06);
+  border-radius:14px;padding:11px 10px;text-align:center;
+}
+.sstat-num{
+  font-size:18px;font-weight:800;color:var(--txt);line-height:1;min-height:22px;
+}
+.sstat-num.shimmer{
+  height:18px;width:52px;border-radius:5px;margin:0 auto;
+  background:linear-gradient(90deg,rgba(255,255,255,.04) 25%,rgba(255,255,255,.08) 50%,rgba(255,255,255,.04) 75%);
+  background-size:200% 100%;animation:shim 1.5s infinite;
+}
+.sstat-lbl{font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;margin-top:5px;font-weight:700}
+
+/* Pending notice */
+.pend-box{
+  background:rgba(245,158,11,.05);border:1px solid rgba(245,158,11,.12);
+  border-radius:14px;padding:18px;text-align:center;margin:4px 0 16px;
+}
+.pend-box .pt{font-size:13px;font-weight:800;color:#fbbf24}
+.pend-box .ps{font-size:11px;color:var(--muted);line-height:1.65;margin-top:5px}
+
+/* CTA button */
+.dc-cta{
+  display:flex;align-items:center;justify-content:center;gap:9px;
+  width:100%;padding:14px 16px;border-radius:14px;
+  font-size:14px;font-weight:800;transition:all .2s;letter-spacing:.01em;
+  margin-top:auto;
+}
+.dc-cta.go{color:#fff;position:relative;overflow:hidden}
+.dc-cta.go::before{
+  content:'';position:absolute;inset:0;
+  background:inherit;filter:brightness(1.15);opacity:0;transition:opacity .2s;border-radius:inherit;
+}
+.dc-cta.go:hover::before{opacity:1}
+.dc-cta.go:hover .cta-arr{transform:translateX(6px)}
+.dc-cta.off{
+  background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.06);
+  color:var(--dim);cursor:default;
+}
+.cta-arr{transition:transform .2s;display:inline-block}
+
+/* ═══════════════════════════════════════════════════
+   RESPONSIVE (dashboard — mobile)
+═══════════════════════════════════════════════════ */
+@media(max-width:600px){
+  /* ─── Layout ─── */
+  .wrap{padding:0 14px}
+
+  /* ─── Hero header: compact ─── */
+  .dh-hero{padding:16px 0 0;gap:12px}
+  .hero-icon{width:44px;height:44px;border-radius:13px;font-size:21px}
+  .hero-titles h1{font-size:20px}
+  .hero-titles p{font-size:11.5px;margin-top:4px}
+  .ref-btn .ref-txt{display:none}
+  .ref-btn{padding:9px 11px;border-radius:11px}
+
+  /* ─── Section header ─── */
+  .sec-hd{margin-top:20px}
+
+  /* ─── Device grid ─── */
+  .dev-grid{grid-template-columns:1fr;gap:10px;margin-top:10px}
+  .dash-footer{padding:16px 0 40px;flex-direction:column;align-items:flex-start;gap:4px}
+
+  /* ─── Device card: compact with per-device accent bar ─── */
+  .dcard{border-radius:18px}
+  .dcard.can-open:hover{transform:none}
+  .dcard::before{
+    content:'';position:absolute;left:0;top:0;bottom:0;width:3px;
+    background:var(--accent,#3b82f6);z-index:3;border-radius:0;
+  }
+  .card-wm{font-size:44px;right:-4px;bottom:-6px}
+  .card-glow{height:100px}
+  .dc-body{padding:14px 15px 13px 17px}
+
+  .dc-header{margin-bottom:7px;gap:8px}
+  .dc-id{font-size:10px;padding:2px 7px;letter-spacing:.04em}
+  .dc-lbl{font-size:9px;margin-top:3px}
+  .spill{padding:3px 9px;font-size:10px}
+  .sp-dot{width:6px;height:6px}
+
+  .dc-name{font-size:16px;margin-bottom:11px;letter-spacing:-.02em}
+
+  /* ─── Stats wrap: side-by-side on mobile ─── */
+  .dc-stats-wrap{
+    display:grid;
+    grid-template-columns:68px 1fr;
+    margin-bottom:11px;
+    border:1px solid rgba(255,255,255,.07);
+    border-radius:13px;overflow:hidden;
+  }
+  .dc-primary-stat{
+    padding:11px 8px;
+    border-right:1px solid rgba(255,255,255,.07);
+    background:rgba(255,255,255,.025);
+    display:flex;flex-direction:column;
+    align-items:center;justify-content:center;
+    text-align:center;
+  }
+  .pstat-num{font-size:26px;letter-spacing:-.03em}
+  .pstat-num.shimmer{height:28px;width:44px}
+  .pstat-lbl{font-size:8.5px;margin-top:4px;letter-spacing:.07em}
+
+  .dc-sec-stats{
+    display:flex;flex-direction:column;
+    gap:0;margin:0;
+  }
+  .sstat-cell{
+    flex:1;border-radius:0;padding:9px 10px;
+    border:none;border-top:1px solid rgba(255,255,255,.05);
+    text-align:center;background:transparent;
+  }
+  .sstat-cell:first-child{border-top:none}
+  .sstat-num{font-size:13px}
+  .sstat-num.shimmer{height:14px;width:42px}
+  .sstat-lbl{font-size:8px;margin-top:3px}
+
+  /* ─── Pending notice ─── */
+  .pend-box{padding:12px 14px;margin:0 0 11px}
+  .pend-box .pt{font-size:12px}
+  .pend-box .ps{font-size:10px;line-height:1.55;margin-top:4px}
+
+  /* ─── CTA button ─── */
+  .dc-cta{padding:11px 14px;font-size:13px;border-radius:12px}
+}
+</style>
+</head>
+<body>
+
+<!-- Animated background orbs -->
+<div class="bg-orbs">
+  <div class="orb orb1"></div>
+  <div class="orb orb2"></div>
+  <div class="orb orb3"></div>
+</div>
+
+<!-- ══════════════════════════════════════════════════
+     DASHBOARD
+══════════════════════════════════════════════════ -->
+<div id="dashView">
+  <div class="wrap">
+
+    <div class="dh-hero">
+      <div class="hero-left">
+        <div class="hero-icon">📡</div>
+        <div class="hero-titles">
+          <h1>GPS <span>Fleet</span></h1>
+          <p id="fleetSub">3 devices · Checking status…</p>
+        </div>
+      </div>
+      <button class="ref-btn" onclick="refreshDash()">
+        <span class="ref-ico" id="refIco">↺</span>
+        <span class="ref-txt">Refresh</span>
+      </button>
+    </div>
+
+    <div class="sec-hd">
+      <h2>Fleet Devices</h2>
+      <span id="devCount">3 devices</span>
+    </div>
+    <div class="dev-grid" id="devGrid"></div>
+
+    <div class="dash-footer">
+      <span class="df-brand">GPS Fleet</span>
+      <span class="df-upd" id="dfUpd"></span>
+    </div>
+
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════
+     JAVASCRIPT
+══════════════════════════════════════════════════ -->
+<script src="devices.js"></script>
+<script>
+/* ────────────────────────────────────────────────
+   UTILITIES
+──────────────────────────────────────────────── */
+function pad2(n){ return String(n).padStart(2,'0'); }
+function dateKey(d){ return d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate()); }
+function todayKey(){ return dateKey(new Date()); }
+function fmt12(d){
+  var h=d.getHours(),m=d.getMinutes(),s=h>=12?'PM':'AM';
+  return (h%12||12)+':'+pad2(m)+' '+s;
+}
+function haversine(lat1,lon1,lat2,lon2){
+  var R=6371,dLat=(lat2-lat1)*Math.PI/180,dLon=(lon2-lon1)*Math.PI/180;
+  var a=Math.sin(dLat/2)*Math.sin(dLat/2)+Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)*Math.sin(dLon/2);
+  return R*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
+}
+function fmtKm(km){ return km>=10?Math.round(km)+'':km.toFixed(1); }
+
+/* ────────────────────────────────────────────────
+   STALENESS
+──────────────────────────────────────────────── */
+var lastRefreshed = null;
+
+function timeAgo(d){
+  var s=Math.floor((Date.now()-d)/1000);
+  if(s<15) return 'Just now';
+  if(s<60) return s+'s ago';
+  var m=Math.floor(s/60);
+  if(m<60) return m+'m ago';
+  return Math.floor(m/60)+'h ago';
+}
+
+function updateAgoUI(){
+  var dfUpd=document.getElementById('dfUpd');
+  if(!lastRefreshed) return;
+  if(dfUpd) dfUpd.textContent='Last updated '+fmt12(lastRefreshed);
+}
+
+/* ────────────────────────────────────────────────
+   DASHBOARD: build cards
+──────────────────────────────────────────────── */
+function buildCards(){
+  document.getElementById('devGrid').innerHTML = DEVS.map(function(d){
+    var hasUrl = !!d.csvUrl;
+    var gc = d.glowColor || '#3b82f6';
+    var glowStyle = 'background:radial-gradient(ellipse at 50% 0%,'+gc+'33 0%,transparent 70%)';
+    var cardCls = 'dcard' + (hasUrl ? ' can-open' : '') + ' loading';
+    var onclick = hasUrl ? ' onclick="window.location.href=\'map.html?device='+d.id+'\'"' : '';
+
+    var statsBody = hasUrl
+      ? '<div class="dc-stats-wrap">'
+          +'<div class="dc-primary-stat">'
+              +'<div class="pstat-num shimmer" id="sn-s-'+d.id+'"></div>'
+              +'<div class="pstat-lbl">Today</div>'
+          +'</div>'
+          +'<div class="dc-sec-stats">'
+              +'<div class="sstat-cell">'
+                +'<div class="sstat-num shimmer" id="sn-k-'+d.id+'"></div>'
+                +'<div class="sstat-lbl">km</div>'
+              +'</div>'
+              +'<div class="sstat-cell">'
+                +'<div class="sstat-num shimmer" id="sn-f-'+d.id+'"></div>'
+                +'<div class="sstat-lbl">First</div>'
+              +'</div>'
+              +'<div class="sstat-cell">'
+                +'<div class="sstat-num shimmer" id="sn-l-'+d.id+'"></div>'
+                +'<div class="sstat-lbl">Last</div>'
+              +'</div>'
+          +'</div>'
+        +'</div>'
+        +'<button class="dc-cta go" style="background:'+d.accent+'"'
+        +' onclick="event.stopPropagation();window.location.href=\'map.html?device='+d.id+'\'">'
+        +'Open Map <span class="cta-arr">→</span></button>'
+      : '<div class="pend-box">'
+          +'<div class="pt">URL Not Configured</div>'
+          +'<div class="ps">Publish this sheet tab as CSV in Google Sheets<br>then set the URL in DEVS[] at the top of the script</div>'
+        +'</div>'
+        +'<button class="dc-cta off" disabled>URL Pending</button>';
+
+    return '<div class="'+cardCls+'" id="dc-'+d.id+'"'+onclick+' data-id="'+d.id+'" style="--accent:'+gc+'">'
+      +'<div class="card-wm">'+d.id+'</div>'
+      +'<div class="card-glow" style="'+glowStyle+'"></div>'
+      +'<div class="dc-body">'
+        +'<div class="dc-header">'
+          +'<div class="dc-id-wrap">'
+            +'<span class="dc-id">'+d.id+'</span>'
+            +'<div class="dc-lbl">'+d.label+'</div>'
+          +'</div>'
+          +'<div class="spill pend" id="sp-'+d.id+'"><div class="sp-dot"></div><span id="st-'+d.id+'">…</span></div>'
+        +'</div>'
+        +'<div class="dc-name shimmer" id="dn-'+d.id+'"></div>'
+        +statsBody
+      +'</div>'
+    +'</div>';
+  }).join('');
+}
+
+/* ────────────────────────────────────────────────
+   DASHBOARD: load per-device stats
+──────────────────────────────────────────────── */
+var dStats={}, dDone=0;
+
+function loadDevStat(dev){
+  if(!dev.csvUrl){ updateCard(dev.id,{status:'pend',name:dev.label}); checkAllDone(); return; }
+  fetch(dev.csvUrl+'&_='+Date.now(),{cache:'no-store'})
+    .then(function(r){return r.text();})
+    .then(function(txt){
+      var rows=Papa.parse(txt,{skipEmptyLines:true}).data;
+      var name=dev.label;
+      if(rows[0]&&rows[0][0]){var m=String(rows[0][0]).match(/Device:\s*([^|]+)/i);if(m)name=m[1].trim();}
+      var today=todayKey(),stops=0,first=null,last=null,latest=null;
+      var todayCoords=[];
+      for(var i=2;i<rows.length;i++){
+        var r=rows[i];
+        var arr=new Date(r[0]),dep=new Date(r[1]);
+        if(isNaN(arr)||isNaN(dep)) continue;
+        if(!latest||dep>latest) latest=dep;
+        if(dateKey(arr)===today){
+          stops++;
+          if(!first||arr<first) first=arr;
+          if(!last||dep>last)   last=dep;
+          var lat=parseFloat(r[2]),lon=parseFloat(r[3]);
+          if(!isNaN(lat)&&!isNaN(lon)) todayCoords.push([lat,lon]);
+        }
+      }
+      var km=0;
+      for(var j=1;j<todayCoords.length;j++){
+        km+=haversine(todayCoords[j-1][0],todayCoords[j-1][1],todayCoords[j][0],todayCoords[j][1]);
+      }
+      var live=latest&&(Date.now()-latest)<7200000;
+      dStats[dev.id]={name:name,status:live?'live':'away',stops:stops,
+        first:first?fmt12(first):'—',last:last?fmt12(last):'—',latest:latest,
+        km:km>0?fmtKm(km):null};
+      updateCard(dev.id,dStats[dev.id]); checkAllDone();
+    })
+    .catch(function(){ updateCard(dev.id,{status:'err',name:dev.label}); checkAllDone(); });
+}
+
+function updateCard(id,info){
+  var card=document.getElementById('dc-'+id); if(!card)return;
+  card.classList.remove('loading');
+  if(info.status==='live') card.classList.add('st-live');
+  var nm=document.getElementById('dn-'+id);
+  if(nm){nm.textContent=info.name||id;nm.classList.remove('shimmer');}
+  var sp=document.getElementById('sp-'+id),st=document.getElementById('st-'+id);
+  if(sp&&st){
+    var LABELS={live:'Live',away:'Away',pend:'No URL',err:'Error'};
+    sp.className='spill '+(info.status||'pend');
+    st.textContent=LABELS[info.status]||'—';
+  }
+  function setStat(sfx,v){
+    var el=document.getElementById('sn-'+sfx+'-'+id);
+    if(!el)return; el.textContent=v||'—'; el.classList.remove('shimmer');
+  }
+  if(info.stops!==undefined) setStat('s',String(info.stops||0));
+  if(info.km!==undefined)  setStat('k',info.km!=null?info.km+'km':'—');
+  if(info.first) setStat('f',info.first);
+  if(info.last)  setStat('l',info.last);
+}
+
+function checkAllDone(){
+  dDone++;
+  if(dDone<DEVS.length) return;
+  var online=0;
+  DEVS.forEach(function(d){
+    var s=dStats[d.id]; if(!s)return;
+    if(s.status==='live') online++;
+  });
+  var cfg=DEVS.filter(function(d){return d.csvUrl;}).length;
+  document.getElementById('fleetSub').textContent=cfg+' configured · '+online+' online';
+  document.getElementById('refIco').classList.remove('spin');
+  lastRefreshed=new Date();
+  updateAgoUI();
+}
+
+function refreshDash(){
+  dDone=0; dStats={};
+  document.getElementById('refIco').classList.add('spin');
+  buildCards();
+  DEVS.forEach(loadDevStat);
+}
+
+/* ────────────────────────────────────────────────
+   BOOT
+──────────────────────────────────────────────── */
+buildCards();
+DEVS.forEach(loadDevStat);
+setInterval(updateAgoUI, 30000);    // keep "X ago" label live
+setInterval(refreshDash, 120000);   // auto-refresh every 2m
+</script>
+</body>
+</html>
